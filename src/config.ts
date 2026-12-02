@@ -15,6 +15,9 @@ const configSchema = z.object({
   JWT_REFRESH_EXPIRATION: z.string().default('30d'),
   MIN_APP_VERSION: z.string().default('1.0.0'),
   FEATURE_REWARDS_ENABLED: z.coerce.boolean().default(true),
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
 });
 
 export type Config = z.infer<typeof configSchema>;

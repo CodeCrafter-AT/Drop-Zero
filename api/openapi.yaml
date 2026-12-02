@@ -4,9 +4,14 @@ info:
   version: 1.0.0
   description: |
     Backend API for DropZero - An Android shopping app selling limited drops in India with UPI payments, order tracking, and a rewards Vault.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
 servers:
-  - url: http://localhost:3000
-    description: Local Development Server
+  - url: https://drop-zero-app.vercel.app
+    description: Production Server (Vercel)
+  - url: /
+    description: Current Host
 
 paths:
   /health:

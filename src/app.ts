@@ -1,9 +1,16 @@
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
 import crypto from 'node:crypto';
 import { Config, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
+import { docsRoutes } from './routes/docs.js';
+import { catalogRoutes } from './routes/catalog.js';
+import { dropsRoutes } from './routes/drops.js';
+import { authRoutes } from './routes/auth.js';
+import { bagRoutes } from './routes/bag.js';
+import { ordersRoutes } from './routes/orders.js';
 
 export interface AppErrorOptions {
   code: string;
@@ -37,6 +44,10 @@ export async function buildApp(customConfig?: Config) {
 
   await app.register(cors, { origin: true });
   await app.register(helmet, { contentSecurityPolicy: false });
+  await app.register(rateLimit, {
+    max: 100,
+    timeWindow: '1 minute',
+  });
 
   // Custom Error Handler following DropZero convention
   app.setErrorHandler((error: Error & { statusCode?: number; code?: string; validation?: unknown }, request: FastifyRequest, reply: FastifyReply) => {
@@ -93,6 +104,14 @@ export async function buildApp(customConfig?: Config) {
 
   app.get('/health', healthHandler);
   app.get('/v1/health', healthHandler);
+
+  // Interactive OpenAPI documentation & core portfolio routes
+  await app.register(docsRoutes);
+  await app.register(catalogRoutes);
+  await app.register(dropsRoutes);
+  await app.register(async (instance) => authRoutes(instance, cfg));
+  await app.register(bagRoutes);
+  await app.register(ordersRoutes);
 
   return app;
 }
