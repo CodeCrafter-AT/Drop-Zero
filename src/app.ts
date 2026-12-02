@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import crypto from 'node:crypto';
 import { Config, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
-import { docsRoutes } from './routes/docs.js';
+import { docsRoutes, getWebIndexHtml } from './routes/docs.js';
 import { catalogRoutes } from './routes/catalog.js';
 import { dropsRoutes } from './routes/drops.js';
 import { authRoutes } from './routes/auth.js';
@@ -42,7 +42,25 @@ export async function buildApp(customConfig?: Config) {
     requestIdHeader: 'x-request-id',
   });
 
-  await app.register(cors, { origin: true });
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true);
+      try {
+        const { hostname } = new URL(origin);
+        if (
+          hostname === 'localhost' ||
+          hostname === '127.0.0.1' ||
+          hostname.endsWith('.vercel.app')
+        ) {
+          return cb(null, true);
+        }
+      } catch {
+        // reject malformed origin
+      }
+      return cb(new Error('Origin not allowed by CORS'), false);
+    },
+    credentials: true,
+  });
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(rateLimit, {
     max: 100,
@@ -84,9 +102,26 @@ export async function buildApp(customConfig?: Config) {
     });
   });
 
-  // Not Found Handler
-  app.setNotFoundHandler((request, reply) => {
-    reply.status(404).send({
+  // Not Found / SPA Fallback Handler
+  app.setNotFoundHandler(async (request, reply) => {
+    const cleanPath = request.url.split('?')[0];
+    const isApiOrAsset =
+      cleanPath.startsWith('/v1/') ||
+      cleanPath === '/v1' ||
+      cleanPath.startsWith('/api/') ||
+      /\.[a-z0-9]+$/i.test(cleanPath);
+
+    if (request.method === 'GET' && !isApiOrAsset) {
+      const indexHtml = await getWebIndexHtml();
+      if (indexHtml) {
+        return reply
+          .status(200)
+          .header('content-type', 'text/html; charset=utf-8')
+          .send(indexHtml);
+      }
+    }
+
+    return reply.status(404).send({
       code: 'NOT_FOUND',
       message: `Route ${request.method} ${request.url} not found`,
       requestId: request.id,

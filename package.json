@@ -4,13 +4,17 @@
   "description": "Backend API for DropZero Android App",
   "main": "dist/index.js",
   "type": "module",
+  "workspaces": [
+    "web"
+  ],
   "scripts": {
-    "build": "tsc && npm run build:docs",
+    "build": "tsc && npm run build:docs && npm run build:web",
     "build:docs": "redocly build-docs api/openapi.yaml -o public/docs.html",
+    "build:web": "npm --prefix web run build",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && npm --prefix web run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
     "validate:openapi": "redocly lint api/openapi.yaml"

@@ -36,7 +36,7 @@ describe('DropZero Backend API', () => {
     expect(body.status).toBe('ok');
   });
 
-  it('GET / serves interactive OpenAPI HTML docs', async () => {
+  it('GET / serves web frontend or OpenAPI HTML docs', async () => {
     const response = await app.inject({
       method: 'GET',
       url: '/',
@@ -44,7 +44,34 @@ describe('DropZero Backend API', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('text/html');
+    expect(response.body.toUpperCase()).toContain('DROPZERO');
+  });
+
+  it('GET /docs serves interactive OpenAPI HTML docs', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/docs',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
     expect(response.body).toContain('DropZero API');
+  });
+
+  it('CORS allows *.vercel.app and localhost origins', async () => {
+    const vercelRes = await app.inject({
+      method: 'GET',
+      url: '/v1/health',
+      headers: { origin: 'https://drop-zero-app.vercel.app' },
+    });
+    expect(vercelRes.headers['access-control-allow-origin']).toBe('https://drop-zero-app.vercel.app');
+
+    const localRes = await app.inject({
+      method: 'GET',
+      url: '/v1/health',
+      headers: { origin: 'http://localhost:5173' },
+    });
+    expect(localRes.headers['access-control-allow-origin']).toBe('http://localhost:5173');
   });
 
   it('GET /openapi.yaml serves OpenAPI spec', async () => {

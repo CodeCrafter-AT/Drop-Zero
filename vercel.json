@@ -3,7 +3,7 @@
   "framework": null,
   "functions": {
     "api/index.ts": {
-      "includeFiles": "{public/**,api/openapi.yaml}"
+      "includeFiles": "{public/**,web/dist/**,api/openapi.yaml}"
     }
   },
   "rewrites": [

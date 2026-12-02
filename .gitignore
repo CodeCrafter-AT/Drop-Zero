@@ -17,10 +17,13 @@ local.properties
 .env
 debug.keystore
 
-# Node / TypeScript backend
+# Node / TypeScript backend & web
 node_modules/
+web/node_modules/
+web/dist/
 dist/
 coverage/
 *.log
 .vercel
-.vercel
+.env*
+!.env.example
