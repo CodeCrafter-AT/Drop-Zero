@@ -21,6 +21,7 @@ debug.keystore
 node_modules/
 web/node_modules/
 web/dist/
+public/docs.html
 dist/
 coverage/
 *.log

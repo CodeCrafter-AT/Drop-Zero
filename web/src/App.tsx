@@ -293,12 +293,12 @@ export function App() {
                 <div className="drop-card">
                   <div className="row" style={{ marginBottom: 10 }}>
                     <span className="badge">{drops.active[0].status}</span>
-                    <span className="mono" style={{ fontSize: 11, color: '#9a9a9a' }}>
+                    <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
                       {activeDropDetail ? `${activeDropDetail.items.length} ITEMS` : 'CAPSULE'}
                     </span>
                   </div>
                   <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{drops.active[0].title}</h2>
-                  <p style={{ margin: '0 0 14px', fontSize: 12, color: '#9a9a9a' }}>
+                  <p style={{ margin: '0 0 14px', fontSize: 12, color: '#666666' }}>
                     Ends {new Date(drops.active[0].endsAt).toLocaleString()}
                   </p>
                   {activeDropDetail?.items[0] && (
@@ -352,11 +352,11 @@ export function App() {
               </div>
 
               {loading ? (
-                <p className="mono" style={{ color: '#9a9a9a' }}>
+                <p className="mono" style={{ color: '#666666' }}>
                   Loading catalog...
                 </p>
               ) : products.length === 0 ? (
-                <p className="mono" style={{ color: '#9a9a9a' }}>
+                <p className="mono" style={{ color: '#666666' }}>
                   No pieces matched your filter.
                 </p>
               ) : (
@@ -394,7 +394,7 @@ export function App() {
               <div className="drop-card" style={{ marginBottom: 24 }}>
                 <div className="row" style={{ marginBottom: 12 }}>
                   <span className="badge">{activeDropDetail.status}</span>
-                  <span className="mono" style={{ fontSize: 12, color: '#9a9a9a' }}>
+                  <span className="mono" style={{ fontSize: 12, color: '#666666' }}>
                     {activeDropDetail.id.slice(0, 8)}
                   </span>
                 </div>
@@ -404,12 +404,12 @@ export function App() {
                     <div key={item.variant.id} className="card" style={{ padding: 16 }}>
                       <div className="row">
                         <span className="card-brand mono">{item.product.brand}</span>
-                        <span className="mono" style={{ fontSize: 11, color: '#9a9a9a' }}>
+                        <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
                           {item.remaining}/{item.allocation} LEFT
                         </span>
                       </div>
                       <h4 style={{ margin: '8px 0 4px' }}>{item.product.title}</h4>
-                      <p className="mono" style={{ margin: '0 0 12px', fontSize: 12, color: '#9a9a9a' }}>
+                      <p className="mono" style={{ margin: '0 0 12px', fontSize: 12, color: '#666666' }}>
                         Size {item.variant.size} · {formatInr(item.variant.pricePaise)}
                       </p>
                       <button
@@ -432,7 +432,7 @@ export function App() {
                     <span className="badge muted">{drop.status}</span>
                   </div>
                   <h3 style={{ margin: '0 0 8px', fontSize: 17 }}>{drop.title}</h3>
-                  <p className="mono" style={{ margin: 0, fontSize: 12, color: '#9a9a9a' }}>
+                  <p className="mono" style={{ margin: 0, fontSize: 12, color: '#666666' }}>
                     Starts: {new Date(drop.startsAt).toLocaleString()}
                   </p>
                 </div>
@@ -451,7 +451,7 @@ export function App() {
             </div>
             {orders.length === 0 ? (
               <div className="drop-card">
-                <p style={{ margin: '0 0 12px', color: '#9a9a9a' }}>
+                <p style={{ margin: '0 0 12px', color: '#666666' }}>
                   No simulated orders yet. Add an item from the catalog to test checkout.
                 </p>
                 <button className="btn btn-primary" onClick={() => setTab('catalog')}>
@@ -468,7 +468,7 @@ export function App() {
                       </span>
                       <span className="badge">{order.status}</span>
                     </div>
-                    <p className="mono" style={{ margin: '0 0 10px', fontSize: 12, color: '#9a9a9a' }}>
+                    <p className="mono" style={{ margin: '0 0 10px', fontSize: 12, color: '#666666' }}>
                       {order.paymentMethod} · {order.deliveryOption} · Total{' '}
                       {formatInr(order.totalPaise)}
                     </p>
@@ -490,7 +490,7 @@ export function App() {
 
       <footer className="footer">
         <div className="footer-inner">
-          <span className="mono">DROPZERO // FASTIFY + REACT MONOCHROME BUILD</span>
+          <span className="mono">DROPZERO // NOIR LUXURY</span>
           <div style={{ display: 'flex', gap: 16 }}>
             <a href="/docs">API Documentation</a>
             <a href="/openapi.yaml">OpenAPI YAML</a>
@@ -509,10 +509,10 @@ export function App() {
               </button>
             </div>
             <h2 style={{ margin: '0 0 8px' }}>{selectedProduct.title}</h2>
-            <p style={{ margin: '0 0 16px', color: '#9a9a9a', fontSize: 14, lineHeight: 1.5 }}>
+            <p style={{ margin: '0 0 16px', color: '#666666', fontSize: 14, lineHeight: 1.5 }}>
               {selectedProduct.description}
             </p>
-            <div className="mono" style={{ fontSize: 11, color: '#9a9a9a' }}>
+            <div className="mono" style={{ fontSize: 11, color: '#666666' }}>
               SELECT VARIANT
             </div>
             <div className="variants">
@@ -534,7 +534,7 @@ export function App() {
               return (
                 <>
                   <div className="row" style={{ margin: '16px 0' }}>
-                    <span className="mono" style={{ fontSize: 12, color: '#9a9a9a' }}>
+                    <span className="mono" style={{ fontSize: 12, color: '#666666' }}>
                       SKU: {chosen.sku}
                     </span>
                     <span className="price mono">
@@ -570,7 +570,7 @@ export function App() {
             </div>
 
             {!bag || bag.items.length === 0 ? (
-              <p style={{ color: '#9a9a9a', fontSize: 14 }}>Your bag is empty.</p>
+              <p style={{ color: '#666666', fontSize: 14 }}>Your bag is empty.</p>
             ) : (
               <>
                 <div style={{ display: 'grid', gap: 12 }}>
@@ -580,7 +580,7 @@ export function App() {
                         <strong>{item.productTitle || item.variantId}</strong>
                         <span className="mono">{formatInr(item.totalPricePaise)}</span>
                       </div>
-                      <div className="mono" style={{ fontSize: 11, color: '#9a9a9a', marginTop: 4 }}>
+                      <div className="mono" style={{ fontSize: 11, color: '#666666', marginTop: 4 }}>
                         {item.brand} · Size {item.size} · Qty {item.quantity}
                       </div>
                     </div>
@@ -591,15 +591,15 @@ export function App() {
 
                 <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
                   <div className="row">
-                    <span style={{ color: '#9a9a9a' }}>Subtotal</span>
+                    <span style={{ color: '#666666' }}>Subtotal</span>
                     <span className="mono">{formatInr(bag.subtotalPaise)}</span>
                   </div>
                   <div className="row">
-                    <span style={{ color: '#9a9a9a' }}>Shipping</span>
+                    <span style={{ color: '#666666' }}>Shipping</span>
                     <span className="mono">{formatInr(bag.shippingFeePaise)}</span>
                   </div>
                   <div className="row">
-                    <span style={{ color: '#9a9a9a' }}>GST (18%)</span>
+                    <span style={{ color: '#666666' }}>GST (18%)</span>
                     <span className="mono">{formatInr(bag.taxPaise)}</span>
                   </div>
                   <div className="row" style={{ fontWeight: 700, fontSize: 15, marginTop: 6 }}>
@@ -611,7 +611,7 @@ export function App() {
                 <div className="divider" />
 
                 <div style={{ display: 'grid', gap: 10 }}>
-                  <label className="mono" style={{ fontSize: 11, color: '#9a9a9a' }}>
+                  <label className="mono" style={{ fontSize: 11, color: '#666666' }}>
                     PAYMENT METHOD
                   </label>
                   <select
@@ -624,7 +624,7 @@ export function App() {
                     <option value="COD">Cash on Delivery</option>
                   </select>
 
-                  <label className="mono" style={{ fontSize: 11, color: '#9a9a9a' }}>
+                  <label className="mono" style={{ fontSize: 11, color: '#666666' }}>
                     DELIVERY TIER
                   </label>
                   <select
@@ -662,7 +662,7 @@ export function App() {
                 Close
               </button>
             </div>
-            <p style={{ margin: '0 0 14px', fontSize: 13, color: '#9a9a9a' }}>
+            <p style={{ margin: '0 0 14px', fontSize: 13, color: '#666666' }}>
               Enter an Indian mobile number (`+91XXXXXXXXXX`). Demo OTP is <span className="mono">123456</span>.
             </p>
             <div style={{ display: 'grid', gap: 10 }}>
