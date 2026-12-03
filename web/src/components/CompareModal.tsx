@@ -23,11 +23,11 @@ export function CompareModal({
     { label: 'CATEGORY', getValue: (p) => p.categoryName },
     { label: 'DROP PRICE', getValue: (p) => formatInr(p.startingPricePaise) },
     { label: 'MRP', getValue: (p) => formatInr(p.mrpPaise) },
-    { label: 'MATERIAL', getValue: (p) => getEditorialSpec(p.slug).material },
-    { label: 'WEIGHT', getValue: (p) => getEditorialSpec(p.slug).weight },
-    { label: 'DIMENSIONS', getValue: (p) => getEditorialSpec(p.slug).dimensions },
-    { label: 'CONSTRUCTION', getValue: (p) => getEditorialSpec(p.slug).construction },
-    { label: 'EDITION', getValue: (p) => getEditorialSpec(p.slug).editionSize },
+    { label: 'MATERIAL', getValue: (p) => getEditorialSpec(p.slug, p.categoryName).material },
+    { label: 'WEIGHT', getValue: (p) => getEditorialSpec(p.slug, p.categoryName).weight },
+    { label: 'DIMENSIONS', getValue: (p) => getEditorialSpec(p.slug, p.categoryName).dimensions },
+    { label: 'CONSTRUCTION', getValue: (p) => getEditorialSpec(p.slug, p.categoryName).construction },
+    { label: 'EDITION', getValue: (p) => getEditorialSpec(p.slug, p.categoryName).editionSize },
   ];
 
   return (

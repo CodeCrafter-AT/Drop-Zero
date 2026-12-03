@@ -64,11 +64,11 @@ describe('DropZero Backend API', () => {
   });
 
   it('GET /v1/catalog returns seeded products and categories with images and counts', async () => {
-    const response = await app.inject({ method: 'GET', url: '/v1/catalog' });
+    const response = await app.inject({ method: 'GET', url: '/v1/catalog?limit=50' });
     expect(response.statusCode).toBe(200);
     const body = JSON.parse(response.body);
-    expect(body.items.length).toBeGreaterThanOrEqual(8);
-    expect(body.categories.length).toBe(4);
+    expect(body.items.length).toBeGreaterThanOrEqual(25);
+    expect(body.categories.length).toBe(6);
     for (const cat of body.categories) {
       expect(cat.imageUrl).toContain('https://');
       expect(cat.itemCount).toBeGreaterThan(0);
@@ -93,7 +93,7 @@ describe('DropZero Backend API', () => {
   });
 
   it('Wishlist GET/POST/DELETE works', async () => {
-    const productId = '22222222-2222-4222-8222-222222222201';
+    const productId = '22222222-2222-4222-8222-000000000001';
     const headers = { 'x-session-id': 'test-wishlist-session' };
 
     const addRes = await app.inject({
@@ -141,7 +141,7 @@ describe('DropZero Backend API', () => {
   });
 
   it('Bag CRUD, quote, addresses, orders, and vault work end-to-end', async () => {
-    const variantId = '33333333-3333-4333-8333-333333333301';
+    const variantId = '33333333-3333-4333-8333-000000000101';
     const sessionHeaders = { 'x-session-id': 'test-session-full' };
 
     const addRes = await app.inject({

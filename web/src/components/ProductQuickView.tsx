@@ -49,7 +49,10 @@ export function ProductQuickView({
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [flipStyle, setFlipStyle] = useState<string>('none');
 
-  const spec = useMemo(() => (product ? getEditorialSpec(product.slug) : null), [product]);
+  const spec = useMemo(
+    () => (product ? getEditorialSpec(product.slug, product.categoryName) : null),
+    [product],
+  );
   const gallery = useMemo(() => {
     if (!product || !spec) return [];
     const merged = [...product.images, ...spec.angles];

@@ -581,10 +581,10 @@ export function App() {
     <div className="shell">
       <div className="ticker-bar mono" aria-hidden="true">
         <div className="ticker-track">
-          <span>DROPZERO // SWISS-EDITORIAL ARCHIVE</span>
-          <span>SANDBOX DEMO MODE — SIMULATED STOCK &amp; TEST ORDERS</span>
+          <span>NOIR LUXURY // OBJECTS OF DESIRE. CURATED FOR THE FEW.</span>
+          <span>DEMONSTRATION STOREFRONT — SIMULATED STOCK &amp; TEST ORDERS</span>
           <span>PROMO CODES: DROPZERO10 (10% OFF) · NOIR20 (20% OFF)</span>
-          <span>PRESS ⌘K OR / TO SEARCH CATALOG &amp; DROPS</span>
+          <span>PRESS ⌘K OR / TO SEARCH 30 CURATED OBJECTS</span>
           <span>DEMO OTP: 123456</span>
         </div>
       </div>
@@ -598,8 +598,8 @@ export function App() {
               setTab('catalog');
             }}
           >
-            <span className="brand-mark">0</span>
-            <span>DROPZERO</span>
+            <span className="brand-mark">N</span>
+            <span>NOIR LUXURY</span>
           </div>
 
           <nav className="nav-links" aria-label="Primary navigation">
@@ -682,13 +682,17 @@ export function App() {
               <div className="hero-left">
                 <div>
                   <div className="hero-eyebrow mono">
-                    NOIR LUXURY // SWISS EDITORIAL ARCHIVE // SANDBOX DEMO
+                    NOIR LUXURY // DEMONSTRATION SHOWROOM
                   </div>
-                  <h1>Limited drops. Engineered precision.</h1>
+                  <h1>
+                    Objects of desire.
+                    <br />
+                    <em>Curated for the few.</em>
+                  </h1>
                   <p>
-                    Architectural black-and-white storefront wired to Fastify APIs. Inspect 360°
-                    frames and technical hotspots, compare specs side-by-side, hold to reserve
-                    drops, and generate serialized Digital Product Passports.
+                    Six monochrome collections spanning fine scents, architectural footwear,
+                    horology, carry objects, tailored wardrobe, and acoustic living. Built for
+                    tactile inspection and simulated checkout.
                   </p>
                 </div>
                 <div className="hero-actions">
@@ -697,11 +701,21 @@ export function App() {
                     className="btn btn-primary"
                     onClick={() => {
                       sfx.click(audioEnabled);
+                      document.getElementById('catalogue')?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                  >
+                    Shop Collection
+                  </MagneticButton>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      sfx.click(audioEnabled);
                       setTab('drops');
                     }}
                   >
-                    Explore Live Drops
-                  </MagneticButton>
+                    Live Drops ({drops.active.length})
+                  </button>
                   <button
                     type="button"
                     className="btn"
@@ -712,50 +726,64 @@ export function App() {
                   >
                     Vault ({vault ? `${vault.gemsBalance} Gems` : 'Rewards'})
                   </button>
-                  <a className="btn" href="/docs">
-                    OpenAPI Docs
-                  </a>
                 </div>
               </div>
 
               {drops.active[0] && (
                 <div className="hero-right">
-                  <div>
-                    <div className="row" style={{ marginBottom: 10 }}>
-                      <span className="badge">LIVE NOW</span>
-                      <span className="mono" style={{ fontSize: 10, color: '#666666' }}>
-                        LIVE TELEMETRY
+                  {drops.active[0].bannerUrl && (
+                    <img
+                      className="hero-campaign-img"
+                      src={drops.active[0].bannerUrl}
+                      alt={drops.active[0].title}
+                    />
+                  )}
+                  <div className="hero-right-overlay">
+                    <div className="row" style={{ marginBottom: 8 }}>
+                      <span className="badge silver">LIVE RELEASE</span>
+                      <span className="mono" style={{ fontSize: 10, color: '#BFC3C7' }}>
+                        DEMO ALLOCATION
                       </span>
                     </div>
                     <div className="hero-clock mono">
                       {formatCountdown(drops.active[0].endsAt, nowMs)}
                     </div>
-                    <h2 style={{ margin: '0 0 8px', fontSize: 17 }}>{drops.active[0].title}</h2>
-                    <p style={{ margin: '0 0 16px', fontSize: 12, color: '#666666' }}>
+                    <h2
+                      className="serif"
+                      style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 400, color: '#FFFFFF' }}
+                    >
+                      {drops.active[0].title}
+                    </h2>
+                    <p style={{ margin: '0 0 16px', fontSize: 12, color: '#BFC3C7' }}>
                       {selectedDropDetail
-                        ? `${selectedDropDetail.items.length} limited allocation pieces available`
+                        ? `${selectedDropDetail.items.length} limited pieces in active capsule`
                         : 'Limited release capsule'}
                     </p>
-                  </div>
-                  <div className="row" style={{ gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        sfx.click(audioEnabled);
-                        setTab('drops');
-                      }}
-                    >
-                      Enter Drop
-                    </button>
-                    <HoldToCopButton
-                      label="Hold to Cop"
-                      doneLabel="Access Reserved ✓"
-                      completed={Boolean(drops.active[0].notified)}
-                      disabled={busy}
-                      audioEnabled={audioEnabled}
-                      onConfirm={() => handleNotifyDrop(drops.active[0].id)}
-                    />
+                    <div className="row" style={{ gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{
+                          background: 'transparent',
+                          color: '#FFFFFF',
+                          borderColor: '#BFC3C7',
+                        }}
+                        onClick={() => {
+                          sfx.click(audioEnabled);
+                          setTab('drops');
+                        }}
+                      >
+                        Enter Drop
+                      </button>
+                      <HoldToCopButton
+                        label="Hold to Cop"
+                        doneLabel="Access Reserved ✓"
+                        completed={Boolean(drops.active[0].notified)}
+                        disabled={busy}
+                        audioEnabled={audioEnabled}
+                        onConfirm={() => handleNotifyDrop(drops.active[0].id)}
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -763,7 +791,10 @@ export function App() {
 
             <section>
               <div className="section-header">
-                <h2 className="section-title">Shop by Category</h2>
+                <div>
+                  <h2 className="section-title">Collections</h2>
+                  <div className="editorial-heading">Six disciplines of monochrome form</div>
+                </div>
                 {selectedCategory && (
                   <button
                     type="button"
@@ -773,7 +804,7 @@ export function App() {
                       setSelectedCategory('');
                     }}
                   >
-                    Clear Filter
+                    All Collections
                   </button>
                 )}
               </div>
@@ -821,9 +852,14 @@ export function App() {
               </div>
             </section>
 
-            <section>
+            <section id="catalogue">
               <div className="section-header">
-                <h2 className="section-title">Purchase Catalog ({products.length})</h2>
+                <div>
+                  <h2 className="section-title">
+                    Featured Catalogue ({products.length}) · Demonstration Data
+                  </h2>
+                  <div className="editorial-heading">Curated Objects</div>
+                </div>
                 <div className="filters">
                   <input
                     className="input"

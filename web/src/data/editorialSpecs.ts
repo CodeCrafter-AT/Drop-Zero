@@ -164,20 +164,90 @@ export const EDITORIAL_SPECS: Record<string, EditorialProductSpec> = {
   },
 };
 
-export function getEditorialSpec(slug: string): EditorialProductSpec {
-  return (
-    EDITORIAL_SPECS[slug] ?? {
-      material: 'Architectural Monochrome Composite',
-      weight: '420 g',
-      dimensions: 'Standard Studio Spec',
-      composition: '100% Verified Parity Material',
-      construction: 'Precision-finished limited capsule',
-      origin: 'DropZero Studio',
-      editionSize: 'Limited Run',
+export function getEditorialSpec(slug: string, brandOrCategory?: string): EditorialProductSpec {
+  if (EDITORIAL_SPECS[slug]) {
+    return EDITORIAL_SPECS[slug];
+  }
+
+  const key = (brandOrCategory || '').toUpperCase();
+  if (key.includes('SCENT')) {
+    return {
+      material: 'Weighted Matte Glass + Anodized Cap',
+      weight: '340 g',
+      dimensions: '95mm × 52mm × 52mm',
+      composition: 'Botanical Extrait Oil, Organic Grain Alcohol',
+      construction: 'Cold-macerated 60 days, hand-crimped atomizer',
+      origin: 'Grasse / Mumbai Atelier',
+      editionSize: 'Demo Archive Batch',
       angles: [],
-      hotspots: [],
-    }
-  );
+      hotspots: [
+        { id: 'atomizer', x: 50, y: 24, label: 'Micro-Mist Atomizer', detail: 'Precision-crimped anodized aluminum spray collar' },
+        { id: 'flacon', x: 50, y: 60, label: 'Matte Flacon', detail: 'UV-shielded thick-wall mineral glass vessel' },
+      ],
+    };
+  }
+  if (key.includes('FORM')) {
+    return {
+      material: 'Full-Grain Calfskin / Technical Mesh',
+      weight: '410 g (Single)',
+      dimensions: 'True-to-size European Last',
+      composition: 'Vegetable-tanned leather, vulcanized rubber sole',
+      construction: 'Sidewall-stitched cupsole with cushioned footbed',
+      origin: 'Milan / Agra Footwear Studio',
+      editionSize: 'Demo Archive Batch',
+      angles: [],
+      hotspots: [
+        { id: 'upper', x: 46, y: 42, label: 'Sculpted Upper', detail: 'Tonal reinforced paneling with clean stitch lines' },
+        { id: 'sole', x: 54, y: 74, label: 'Architectural Sole', detail: 'High-density traction outsole for daily wear' },
+      ],
+    };
+  }
+  if (key.includes('TIME')) {
+    return {
+      material: '316L Surgical Steel / 925 Sterling',
+      weight: '112 g',
+      dimensions: 'Precision Studio Calibre',
+      composition: 'Brushed alloy, sapphire crystal / solid silver',
+      construction: 'CNC-finished links and micro-beveled edges',
+      origin: 'Geneva / Pune Studio',
+      editionSize: 'Demo Archive Batch',
+      angles: [],
+      hotspots: [
+        { id: 'case', x: 50, y: 44, label: 'Milled Housing', detail: 'Brushed satin finish with chamfered lugs' },
+        { id: 'clasp', x: 50, y: 76, label: 'Precision Clasp', detail: 'Flush-fit locking mechanism with engraved mark' },
+      ],
+    };
+  }
+  if (key.includes('LIVING')) {
+    return {
+      material: 'Bead-Blasted 6063 Aluminum',
+      weight: '1.15 kg',
+      dimensions: 'Studio Desk Footprint',
+      composition: 'Anodized aluminum, acoustic weave, PBT',
+      construction: 'Unibody CNC housing with damped internal mount',
+      origin: 'Tokyo / Bengaluru Hardware Lab',
+      editionSize: 'Demo Archive Batch',
+      angles: [],
+      hotspots: [
+        { id: 'chassis', x: 50, y: 44, label: 'CNC Unibody', detail: 'Micro-beaded matte aluminum acoustic enclosure' },
+        { id: 'interface', x: 52, y: 70, label: 'Tactile Controls', detail: 'Zero-play knurled aluminum rotary & switch array' },
+      ],
+    };
+  }
+
+  return {
+    material: '1680D Ballistic / Heavyweight Cotton',
+    weight: '540 g',
+    dimensions: 'Standard Studio Spec',
+    composition: 'Verified Demo Archive Textile & Hardware',
+    construction: 'Reinforced flatlock / bar-tacked seams',
+    origin: 'NOIR Studio Archive',
+    editionSize: 'Demo Archive Batch',
+    angles: [],
+    hotspots: [
+      { id: 'surface', x: 50, y: 48, label: 'Monochrome Finish', detail: 'Matte low-lustre surface engineered for longevity' },
+    ],
+  };
 }
 
 export function generatePassportSerial(seed: string): string {

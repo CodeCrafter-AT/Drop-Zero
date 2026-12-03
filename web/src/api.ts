@@ -176,10 +176,11 @@ export const api = {
   getHealth: () => request<{ status: string; timestamp: string }>('/v1/health'),
   getCatalog: (params?: { query?: string; categoryId?: string; sort?: string }) => {
     const qs = new URLSearchParams();
+    qs.set('limit', '50');
     if (params?.query) qs.set('query', params.query);
     if (params?.categoryId) qs.set('categoryId', params.categoryId);
     if (params?.sort) qs.set('sort', params.sort);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const suffix = `?${qs.toString()}`;
     return request<{ items: Product[]; categories: Category[]; hasMore: boolean }>(
       `/v1/catalog${suffix}`,
     );
