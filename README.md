@@ -5,12 +5,12 @@
 # Run and deploy your AI Studio app 
 
 
-This contains everything you need to run your app locally.
+This contains everything you need to run your app loc
 
 View your app in AI Studio: https://ai.studio/apps/26218b9b-2468-493e-86c6-ff422fa53575
 
 ## Run Locally
-
+ok run collect 
 **Prerequisites:**  [Android Studio](https://developer.android.com/studio)
 
 
