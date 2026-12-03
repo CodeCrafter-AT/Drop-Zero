@@ -14,7 +14,7 @@ View your app in AI Studio: https://ai.studio/apps/26218b9b-2468-493e-86c6-ff422
 **Prerequisites:**  [Android Studio](https://developer.android.com/studio)
 
 
-1. Open Android Studio
+1. Open Android Studio run
 2. Select **Open** and choose the directory containing this project
 3. Allow Android Studio to fix any incompatibilities as it imports the project.
 4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
