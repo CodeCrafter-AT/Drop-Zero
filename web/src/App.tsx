@@ -135,6 +135,7 @@ export function App() {
 
   const [bagOpen, setBagOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNewAddress, setShowNewAddress] = useState(false);
 
   const [couponInput, setCouponInput] = useState('');
@@ -425,10 +426,10 @@ export function App() {
   ) {
     setBusy(true);
     try {
-      await api.addToBag(variantId, 1);
+      const updatedBag = await api.addToBag(variantId, 1);
       sfx.confirm(audioEnabled);
       triggerFlyToBag(originRect, imgSrc || quickViewProduct?.images[0] || '');
-      await refreshBag();
+      setBag(updatedBag);
       setQuickViewProduct(null);
       setLastOrderReceipt(null);
       setBagOpen(true);
@@ -534,12 +535,30 @@ export function App() {
       setUser(res.user);
       setAuthOpen(false);
       setOtpRequested(false);
+      await Promise.all([refreshBag(), refreshWishlist(), refreshAddresses()]);
       notify(`Signed in as ${res.user.phone}`);
     } catch (err) {
       sfx.thud(audioEnabled);
       notify(err instanceof Error ? err.message : 'Invalid OTP');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    setBusy(true);
+    try {
+      await api.logout();
+    } catch {
+      // ignore network errors on logout
+    } finally {
+      localStorage.removeItem('dropzero_token');
+      localStorage.removeItem('dropzero_user');
+      setUser(null);
+      setAuthOpen(false);
+      setBusy(false);
+      await Promise.all([refreshBag(), refreshWishlist(), refreshAddresses()]);
+      notify('Signed out');
     }
   }
 
@@ -626,38 +645,52 @@ export function App() {
           </nav>
 
           <div className="actions">
+            <div className="topbar-desktop-controls" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn mono"
+                aria-label="Open command search"
+                onClick={() => {
+                  sfx.click(audioEnabled);
+                  setCmdOpen(true);
+                }}
+              >
+                ⌘K Search
+              </button>
+              <button
+                type="button"
+                className="btn mono"
+                aria-pressed={audioEnabled}
+                onClick={toggleAudio}
+              >
+                AUDIO: {audioEnabled ? 'ON' : 'OFF'}
+              </button>
+              <span className="pill mono" title="Backend health status">
+                <span className={`dot ${apiHealthy === false ? 'offline' : ''}`} />
+                {apiHealthy === null ? 'SYNC' : apiHealthy ? 'API LIVE' : 'OFFLINE'}
+              </span>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  sfx.click(audioEnabled);
+                  setAuthOpen(true);
+                }}
+              >
+                {user ? user.phone.slice(-4) : 'Sign In'}
+              </button>
+            </div>
             <button
               type="button"
-              className="btn mono"
-              aria-label="Open command search"
+              className="btn mobile-menu-btn"
+              aria-expanded={mobileMenuOpen}
+              aria-label="Toggle navigation menu"
               onClick={() => {
                 sfx.click(audioEnabled);
-                setCmdOpen(true);
+                setMobileMenuOpen((o) => !o);
               }}
             >
-              ⌘K Search
-            </button>
-            <button
-              type="button"
-              className="btn mono"
-              aria-pressed={audioEnabled}
-              onClick={toggleAudio}
-            >
-              AUDIO: {audioEnabled ? 'ON' : 'OFF'}
-            </button>
-            <span className="pill mono" title="Backend health status">
-              <span className={`dot ${apiHealthy === false ? 'offline' : ''}`} />
-              {apiHealthy === null ? 'SYNC' : apiHealthy ? 'API LIVE' : 'OFFLINE'}
-            </span>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                sfx.click(audioEnabled);
-                setAuthOpen(true);
-              }}
-            >
-              {user ? user.phone.slice(-4) : 'Sign In'}
+              {mobileMenuOpen ? 'Close' : 'Menu'}
             </button>
             <MagneticButton
               ref={bagBtnRef}
@@ -673,6 +706,59 @@ export function App() {
             </MagneticButton>
           </div>
         </div>
+
+        {mobileMenuOpen && (
+          <div className="mobile-drawer" role="region" aria-label="Mobile navigation">
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(['catalog', 'drops', 'wishlist', 'orders', 'vault'] as Tab[]).map((t) => (
+                <button
+                  key={`mob-${t}`}
+                  type="button"
+                  className={`nav-btn ${tab === t ? 'active' : ''}`}
+                  onClick={() => {
+                    sfx.click(audioEnabled);
+                    setTab(t);
+                    setMobileMenuOpen(false);
+                  }}
+                >
+                  {t === 'catalog' && 'Catalog'}
+                  {t === 'drops' && `Drops (${drops.active.length})`}
+                  {t === 'wishlist' && `Wishlist (${wishlist.length})`}
+                  {t === 'orders' && `Orders (${orders.length})`}
+                  {t === 'vault' && 'Vault'}
+                </button>
+              ))}
+              <a className="nav-btn" href="/docs">
+                API Docs
+              </a>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 6 }}>
+              <button
+                type="button"
+                className="btn mono"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setCmdOpen(true);
+                }}
+              >
+                ⌘K Search
+              </button>
+              <button type="button" className="btn mono" onClick={toggleAudio}>
+                AUDIO: {audioEnabled ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setAuthOpen(true);
+                }}
+              >
+                {user ? `Account (${user.phone.slice(-4)})` : 'Sign In'}
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       <main className="main">
@@ -1381,7 +1467,16 @@ export function App() {
       />
 
       {bagOpen && (
-        <div className="drawer-backdrop" onClick={() => setBagOpen(false)}>
+        <div
+          className="drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shopping bag"
+          onClick={() => setBagOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setBagOpen(false);
+          }}
+        >
           <aside className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="row" style={{ marginBottom: 14 }}>
               <h2
@@ -1673,58 +1768,86 @@ export function App() {
       )}
 
       {authOpen && (
-        <div className="modal-backdrop" onClick={() => setAuthOpen(false)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sandbox OTP Verification"
+          onClick={() => setAuthOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setAuthOpen(false);
+          }}
+        >
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="row" style={{ marginBottom: 14 }}>
               <h2
                 className="mono"
                 style={{ margin: 0, fontSize: 14, textTransform: 'uppercase', letterSpacing: '0.12em' }}
               >
-                Sandbox OTP Verification
+                {user ? 'Member Account' : 'Sandbox OTP Verification'}
               </h2>
               <button type="button" className="btn" onClick={() => setAuthOpen(false)}>
                 Close
               </button>
             </div>
-            <p style={{ margin: '0 0 14px', fontSize: 13, color: '#666666' }}>
-              Enter an Indian mobile number (`+91XXXXXXXXXX`). Demo OTP is{' '}
-              <span className="mono">123456</span> (no real SMS sent).
-            </p>
-            <div style={{ display: 'grid', gap: 10 }}>
-              <input
-                className="input mono"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+919876543210"
-              />
-              {!otpRequested ? (
+            {user ? (
+              <div style={{ display: 'grid', gap: 12 }}>
+                <p style={{ margin: 0, fontSize: 13, color: '#666666' }}>
+                  Signed in as <strong style={{ color: '#000000' }}>{user.phone}</strong> (Sandbox
+                  Demo Session).
+                </p>
                 <button
                   type="button"
                   className="btn btn-primary"
                   disabled={busy}
-                  onClick={handleRequestOtp}
+                  onClick={handleLogout}
                 >
-                  Request Demo OTP
+                  Sign Out &amp; Invalidate Session
                 </button>
-              ) : (
-                <>
+              </div>
+            ) : (
+              <>
+                <p style={{ margin: '0 0 14px', fontSize: 13, color: '#666666' }}>
+                  Enter an Indian mobile number (+91XXXXXXXXXX). Demo OTP is{' '}
+                  <span className="mono">123456</span> (no real SMS sent).
+                </p>
+                <div style={{ display: 'grid', gap: 10 }}>
                   <input
                     className="input mono"
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    placeholder="123456"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+919876543210"
                   />
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={busy}
-                    onClick={handleVerifyOtp}
-                  >
-                    Verify &amp; Sign In
-                  </button>
-                </>
-              )}
-            </div>
+                  {!otpRequested ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy}
+                      onClick={handleRequestOtp}
+                    >
+                      Request Demo OTP
+                    </button>
+                  ) : (
+                    <>
+                      <input
+                        className="input mono"
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value)}
+                        placeholder="123456"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={handleVerifyOtp}
+                      >
+                        Verify &amp; Sign In
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

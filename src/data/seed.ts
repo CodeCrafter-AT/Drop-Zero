@@ -924,10 +924,14 @@ export const DEFAULT_ADDRESS: AddressRecord = {
 };
 
 // Ephemeral in-memory stores for portfolio/demo usage when no DB/Redis is attached
-export const otpStore = new Map<string, { code: string; expiresAt: string }>();
+export const otpStore = new Map<
+  string,
+  { code: string; expiresAt: string; resendAvailableAt: number; attempts: number }
+>();
 export const bagStore = new Map<string, BagLineItem[]>();
 export const wishlistStore = new Map<string, Set<string>>();
 export const addressStore = new Map<string, AddressRecord[]>();
-export const dropNotifyStore = new Map<string, Set<string>>();
+export const dropNotifyStore = new Map<string, Map<string, string>>();
+export const dropRemainingStore = new Map<string, number>();
 export const ordersStore = new Map<string, StoredOrder>();
 export const idempotencyStore = new Map<string, StoredOrder>();

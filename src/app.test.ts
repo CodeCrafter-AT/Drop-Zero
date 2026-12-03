@@ -31,7 +31,7 @@ describe('DropZero Backend API', () => {
     const response = await app.inject({ method: 'GET', url: '/' });
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('text/html');
-    expect(response.body.toUpperCase()).toContain('DROPZERO');
+    expect(response.body.toUpperCase()).toContain('NOIR LUXURY');
   });
 
   it('GET /docs serves interactive OpenAPI HTML docs', async () => {
@@ -141,7 +141,7 @@ describe('DropZero Backend API', () => {
   });
 
   it('Bag CRUD, quote, addresses, orders, and vault work end-to-end', async () => {
-    const variantId = '33333333-3333-4333-8333-000000000101';
+    const variantId = '33333333-3333-4333-8333-000000000103';
     const sessionHeaders = { 'x-session-id': 'test-session-full' };
 
     const addRes = await app.inject({
@@ -204,6 +204,169 @@ describe('DropZero Backend API', () => {
     const vaultRes = await app.inject({ method: 'GET', url: '/v1/vault' });
     expect(vaultRes.statusCode).toBe(200);
     expect(JSON.parse(vaultRes.body).gemsBalance).toBeGreaterThanOrEqual(1250);
+  });
+
+  it('Enforces OTP cooldown, brute-force limit, refresh rotation, and logout revocation', async () => {
+    const phone = '+919876500001';
+    const firstReq = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/request',
+      payload: { phone },
+    });
+    expect(firstReq.statusCode).toBe(200);
+
+    const cooldownReq = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/request',
+      payload: { phone },
+    });
+    expect(cooldownReq.statusCode).toBe(429);
+    expect(JSON.parse(cooldownReq.body).code).toBe('OTP_COOLDOWN');
+
+    for (let i = 0; i < 5; i += 1) {
+      const bad = await app.inject({
+        method: 'POST',
+        url: '/v1/auth/otp/verify',
+        payload: { phone, code: '000000' },
+      });
+      expect(bad.statusCode).toBe(400);
+    }
+
+    const locked = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/verify',
+      payload: { phone, code: '123456' },
+    });
+    expect(locked.statusCode).toBe(429);
+    expect(JSON.parse(locked.body).code).toBe('OTP_MAX_ATTEMPTS');
+
+    // Fresh phone for verify -> refresh -> logout
+    const phone2 = '+919876500002';
+    await app.inject({ method: 'POST', url: '/v1/auth/otp/request', payload: { phone: phone2 } });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/verify',
+      payload: { phone: phone2, code: '123456' },
+    });
+    expect(verifyRes.statusCode).toBe(200);
+    const { accessToken, refreshToken } = JSON.parse(verifyRes.body);
+
+    const refreshRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken },
+    });
+    expect(refreshRes.statusCode).toBe(200);
+    const refreshed = JSON.parse(refreshRes.body);
+    expect(refreshed.accessToken).toBeDefined();
+
+    // Old refresh token is rotated/revoked
+    const replayRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken },
+    });
+    expect(replayRes.statusCode).toBe(401);
+
+    // Logout revokes access token
+    const logoutRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/logout',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(logoutRes.statusCode).toBe(200);
+  });
+
+  it('Isolates wishlist and bag data between different authenticated users', async () => {
+    const phoneA = '+919876500011';
+    const phoneB = '+919876500012';
+
+    await app.inject({ method: 'POST', url: '/v1/auth/otp/request', payload: { phone: phoneA } });
+    const authA = JSON.parse(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/auth/otp/verify',
+          payload: { phone: phoneA, code: '123456' },
+        })
+      ).body,
+    );
+
+    await app.inject({ method: 'POST', url: '/v1/auth/otp/request', payload: { phone: phoneB } });
+    const authB = JSON.parse(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/v1/auth/otp/verify',
+          payload: { phone: phoneB, code: '123456' },
+        })
+      ).body,
+    );
+
+    const productId = '22222222-2222-4222-8222-000000000002';
+    await app.inject({
+      method: 'POST',
+      url: `/v1/wishlist/${productId}`,
+      headers: { authorization: `Bearer ${authA.accessToken}` },
+    });
+
+    const listA = JSON.parse(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/wishlist',
+          headers: { authorization: `Bearer ${authA.accessToken}` },
+        })
+      ).body,
+    );
+    const listB = JSON.parse(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/v1/wishlist',
+          headers: { authorization: `Bearer ${authB.accessToken}` },
+        })
+      ).body,
+    );
+
+    expect(listA.items).toHaveLength(1);
+    expect(listB.items).toHaveLength(0);
+  });
+
+  it('Enforces drop reservation rules, per-user limits, and address validation', async () => {
+    const endedRes = await app.inject({
+      method: 'POST',
+      url: '/v1/drops/44444444-4444-4444-8444-444444444400/notify',
+    });
+    expect(endedRes.statusCode).toBe(409);
+    expect(JSON.parse(endedRes.body).code).toBe('DROP_ENDED');
+
+    const badAddrOrder = await app.inject({
+      method: 'POST',
+      url: '/v1/orders',
+      payload: {
+        items: [{ variantId: '33333333-3333-4333-8333-000000000101', quantity: 1 }],
+        addressId: '99999999-9999-4999-8999-999999999999',
+        deliveryOption: 'STANDARD',
+        paymentMethod: 'UPI',
+      },
+    });
+    expect(badAddrOrder.statusCode).toBe(400);
+    expect(JSON.parse(badAddrOrder.body).code).toBe('INVALID_ADDRESS');
+
+    // Drop 001 item has perUserLimit: 1
+    const overLimitOrder = await app.inject({
+      method: 'POST',
+      url: '/v1/orders',
+      payload: {
+        items: [{ variantId: '33333333-3333-4333-8333-000000000101', quantity: 2 }],
+        addressId: '55555555-5555-4555-8555-555555555501',
+        deliveryOption: 'STANDARD',
+        paymentMethod: 'UPI',
+      },
+    });
+    expect(overLimitOrder.statusCode).toBe(409);
+    expect(JSON.parse(overLimitOrder.body).code).toBe('DROP_LIMIT_EXCEEDED');
   });
 
   it('GET /non-existent returns 404 formatted error', async () => {

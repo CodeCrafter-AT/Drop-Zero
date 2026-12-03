@@ -148,6 +148,10 @@ export function getSessionId(): string {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('x-session-id', getSessionId());
+  const token = localStorage.getItem('dropzero_token');
+  if (token && !headers.has('authorization')) {
+    headers.set('authorization', `Bearer ${token}`);
+  }
   if (init.body && !headers.has('content-type')) {
     headers.set('content-type', 'application/json');
   }
@@ -208,6 +212,7 @@ export const api = {
       '/v1/auth/otp/verify',
       { method: 'POST', body: JSON.stringify({ phone, code }) },
     ),
+  logout: () => request<{ success: boolean }>('/v1/auth/logout', { method: 'POST' }),
   getBag: () => request<BagResponse>('/v1/bag'),
   addToBag: (variantId: string, quantity = 1) =>
     request<BagResponse>('/v1/bag/items', {

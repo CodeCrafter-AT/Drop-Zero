@@ -34,7 +34,6 @@ const MIME_TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-let cachedDocsHtml: string | null = null;
 let cachedOpenApiYaml: string | null = null;
 let cachedWebIndexHtml: string | null = null;
 
@@ -80,14 +79,10 @@ export async function getWebIndexHtml(): Promise<string | null> {
 }
 
 export async function sendDocsHtml(reply: FastifyReply): Promise<FastifyReply> {
-  if (!cachedDocsHtml) {
-    cachedDocsHtml = (await readAsset('public/docs.html')) ?? FALLBACK_DOCS_HTML;
-  }
-
   return reply
     .status(200)
     .header('content-type', 'text/html; charset=utf-8')
-    .send(cachedDocsHtml);
+    .send(FALLBACK_DOCS_HTML);
 }
 
 export async function docsRoutes(app: FastifyInstance): Promise<void> {

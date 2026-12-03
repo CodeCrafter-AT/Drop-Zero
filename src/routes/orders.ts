@@ -5,12 +5,15 @@ import { AppError } from '../app.js';
 import {
   bagStore,
   calculateBagQuote,
+  dropRemainingStore,
   findVariantById,
+  getDropsData,
   idempotencyStore,
   ordersStore,
   type StoredOrder,
 } from '../data/seed.js';
 import { getSessionKey } from '../utils/session.js';
+import { getAddressesForSession } from './addresses.js';
 
 const createOrderSchema = z.object({
   items: z
@@ -50,9 +53,33 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    const sessionKey = getSessionKey(request);
     const { items, addressId, deliveryOption, paymentMethod, couponCode } = parsed.data;
 
+    const validAddresses = getAddressesForSession(sessionKey);
+    if (!validAddresses.some((addr) => addr.id === addressId)) {
+      throw new AppError({
+        code: 'INVALID_ADDRESS',
+        message: 'Selected shipping address does not belong to this session',
+        statusCode: 400,
+      });
+    }
+
+    const drops = getDropsData();
+    const activeDropItems = new Map<string, { remaining: number; perUserLimit: number }>();
+    for (const drop of drops.active) {
+      for (const di of drop.items) {
+        const currentRemaining = dropRemainingStore.get(di.variant.id) ?? di.remaining;
+        activeDropItems.set(di.variant.id, {
+          remaining: currentRemaining,
+          perUserLimit: di.perUserLimit,
+        });
+      }
+    }
+
     const orderItems: StoredOrder['items'] = [];
+    const pendingDecrements: Array<{ variantId: string; nextRemaining: number }> = [];
+
     for (const item of items) {
       const found = findVariantById(item.variantId);
       if (!found) {
@@ -69,6 +96,29 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
           statusCode: 409,
         });
       }
+
+      const dropAlloc = activeDropItems.get(item.variantId);
+      if (dropAlloc) {
+        if (item.quantity > dropAlloc.perUserLimit) {
+          throw new AppError({
+            code: 'DROP_LIMIT_EXCEEDED',
+            message: `Drop limit of ${dropAlloc.perUserLimit} per customer exceeded for ${found.variant.sku}`,
+            statusCode: 409,
+          });
+        }
+        if (dropAlloc.remaining < item.quantity) {
+          throw new AppError({
+            code: 'OUT_OF_STOCK',
+            message: `Insufficient drop allocation remaining for ${found.variant.sku}`,
+            statusCode: 409,
+          });
+        }
+        pendingDecrements.push({
+          variantId: item.variantId,
+          nextRemaining: dropAlloc.remaining - item.quantity,
+        });
+      }
+
       orderItems.push({
         variantId: found.variant.id,
         productName: found.product.title,
@@ -76,6 +126,10 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
         pricePaise: found.variant.pricePaise,
         quantity: item.quantity,
       });
+    }
+
+    for (const dec of pendingDecrements) {
+      dropRemainingStore.set(dec.variantId, dec.nextRemaining);
     }
 
     const quote = calculateBagQuote(items, deliveryOption, couponCode);
@@ -100,8 +154,8 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
           at: now.toISOString(),
           note:
             initialStatus === 'PLACED'
-              ? 'Order Dispatched from Delhi Hub'
-              : 'Awaiting UPI/Card payment confirmation',
+              ? 'Sandbox demo order placed'
+              : 'Sandbox demo order awaiting simulated confirmation',
         },
       ],
     };
@@ -110,7 +164,7 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
     if (idempotencyKey) {
       idempotencyStore.set(idempotencyKey, order);
     }
-    bagStore.delete(getSessionKey(request));
+    bagStore.delete(sessionKey);
 
     return reply.status(201).send(order);
   });

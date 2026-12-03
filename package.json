@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "build": "tsc && npm run build:docs && npm run build:web",
-    "build:docs": "redocly build-docs api/openapi.yaml -o public/docs.html",
+    "build:docs": "node -e \"const fs=require('fs');fs.mkdirSync('public',{recursive:true});fs.writeFileSync('public/docs.html','<!doctype html><html lang=\\\"en\\\"><head><meta charset=\\\"utf-8\\\"/><meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\"/><title>DropZero API</title><style>body{margin:0;padding:0;background:#fff}</style></head><body><redoc spec-url=\\\"/openapi.yaml\\\"></redoc><script src=\\\"https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js\\\"></script></body></html>')\"",
     "build:web": "npm --prefix web run build",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
