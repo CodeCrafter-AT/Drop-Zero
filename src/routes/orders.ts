@@ -24,6 +24,7 @@ const createOrderSchema = z.object({
   addressId: z.string().uuid(),
   deliveryOption: z.enum(['STANDARD', 'EXPRESS']).default('STANDARD'),
   paymentMethod: z.enum(['UPI', 'CARD', 'COD']).default('UPI'),
+  couponCode: z.string().optional(),
 });
 
 export async function ordersRoutes(app: FastifyInstance): Promise<void> {
@@ -49,7 +50,7 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const { items, addressId, deliveryOption, paymentMethod } = parsed.data;
+    const { items, addressId, deliveryOption, paymentMethod, couponCode } = parsed.data;
 
     const orderItems: StoredOrder['items'] = [];
     for (const item of items) {
@@ -77,7 +78,7 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const quote = calculateBagQuote(items, deliveryOption);
+    const quote = calculateBagQuote(items, deliveryOption, couponCode);
     const now = new Date();
     const initialStatus = paymentMethod === 'COD' ? 'PLACED' : 'PENDING_PAYMENT';
     const order: StoredOrder = {

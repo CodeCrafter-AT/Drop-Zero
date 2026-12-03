@@ -251,6 +251,7 @@ export const api = {
     addressId: string;
     deliveryOption: 'STANDARD' | 'EXPRESS';
     paymentMethod: 'UPI' | 'CARD' | 'COD';
+    couponCode?: string;
   }) =>
     request<OrderRecord>('/v1/orders', {
       method: 'POST',

@@ -87,7 +87,14 @@ export function App() {
   const [bag, setBag] = useState<BagResponse | null>(null);
   const [addresses, setAddresses] = useState<AddressRecord[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem('dropzero_orders');
+      return raw ? (JSON.parse(raw) as OrderRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -171,7 +178,16 @@ export function App() {
   const refreshOrders = useCallback(async () => {
     try {
       const data = await api.getOrders();
-      setOrders(data.items);
+      setOrders((prev) => {
+        const byId = new Map<string, OrderRecord>();
+        for (const o of data.items) byId.set(o.id, o);
+        for (const o of prev) if (!byId.has(o.id)) byId.set(o.id, o);
+        const merged = Array.from(byId.values()).sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt),
+        );
+        localStorage.setItem('dropzero_orders', JSON.stringify(merged));
+        return merged;
+      });
     } catch {
       // ignore
     }
@@ -405,7 +421,15 @@ export function App() {
         addressId: selectedAddressId || '55555555-5555-4555-8555-555555555501',
         deliveryOption,
         paymentMethod,
+        couponCode: appliedCoupon || undefined,
       });
+      setOrders((prev) => {
+        const next = [order, ...prev.filter((o) => o.id !== order.id)];
+        localStorage.setItem('dropzero_orders', JSON.stringify(next));
+        return next;
+      });
+      setAppliedCoupon('');
+      setCouponInput('');
       await Promise.all([refreshBag(), refreshOrders(), refreshVault()]);
       setBagOpen(false);
       setTab('orders');
