@@ -1,11 +1,16 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../app.js';
-import { bagStore, calculateBagQuote, findVariantById } from '../data/seed.js';
+import { bagStore, calculateBagQuote, findVariantById, type BagLineItem } from '../data/seed.js';
+import { getSessionKey } from '../utils/session.js';
 
 const addBagItemSchema = z.object({
   variantId: z.string().uuid(),
   quantity: z.number().int().min(1).max(10).default(1),
+});
+
+const patchBagItemSchema = z.object({
+  quantity: z.number().int().min(0).max(10),
 });
 
 const bagQuoteSchema = z.object({
@@ -18,40 +23,37 @@ const bagQuoteSchema = z.object({
     )
     .min(1),
   couponCode: z.string().optional(),
+  deliveryOption: z.enum(['STANDARD', 'EXPRESS']).optional(),
   addressId: z.string().uuid().optional(),
 });
 
-function getBagSessionKey(request: FastifyRequest): string {
-  const sessionHeader = request.headers['x-session-id'];
-  if (typeof sessionHeader === 'string' && sessionHeader.trim().length > 0) {
-    return sessionHeader.trim();
-  }
-  const authHeader = request.headers.authorization;
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    return authHeader.slice(7, 39);
-  }
-  return 'default-bag';
+function formatBagResponse(
+  lines: BagLineItem[],
+  deliveryOption: 'STANDARD' | 'EXPRESS' = 'STANDARD',
+  couponCode?: string,
+) {
+  const quote = calculateBagQuote(lines, deliveryOption, couponCode);
+  return {
+    ...quote,
+    items: quote.items.map((item) => {
+      const found = findVariantById(item.variantId);
+      return {
+        ...item,
+        productTitle: found?.product.title ?? null,
+        brand: found?.product.brand ?? null,
+        size: found?.variant.size ?? null,
+        sku: found?.variant.sku ?? null,
+        imageUrl: found?.product.images[0] ?? null,
+      };
+    }),
+  };
 }
 
 export async function bagRoutes(app: FastifyInstance): Promise<void> {
   app.get('/v1/bag', async (request, reply) => {
-    const key = getBagSessionKey(request);
+    const key = getSessionKey(request);
     const lines = bagStore.get(key) ?? [];
-    const quote = calculateBagQuote(lines);
-
-    return reply.status(200).send({
-      ...quote,
-      items: quote.items.map((item) => {
-        const found = findVariantById(item.variantId);
-        return {
-          ...item,
-          productTitle: found?.product.title ?? null,
-          brand: found?.product.brand ?? null,
-          size: found?.variant.size ?? null,
-          sku: found?.variant.sku ?? null,
-        };
-      }),
-    });
+    return reply.status(200).send(formatBagResponse(lines));
   });
 
   app.post('/v1/bag/items', async (request, reply) => {
@@ -83,23 +85,63 @@ export async function bagRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const key = getBagSessionKey(request);
+    const key = getSessionKey(request);
     const current = [...(bagStore.get(key) ?? [])];
     const existingIndex = current.findIndex((line) => line.variantId === variantId);
 
     if (existingIndex >= 0) {
       current[existingIndex] = {
         variantId,
-        quantity: current[existingIndex].quantity + quantity,
+        quantity: Math.min(10, current[existingIndex].quantity + quantity),
       };
     } else {
       current.push({ variantId, quantity });
     }
 
     bagStore.set(key, current);
-    const quote = calculateBagQuote(current);
+    return reply.status(200).send(formatBagResponse(current));
+  });
 
-    return reply.status(200).send(quote);
+  app.patch('/v1/bag/items/:itemId', async (request, reply) => {
+    const { itemId } = request.params as { itemId: string };
+    const parsed = patchBagItemSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError({
+        code: 'BAD_REQUEST',
+        message: 'Validation failed',
+        statusCode: 400,
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const key = getSessionKey(request);
+    const current = [...(bagStore.get(key) ?? [])];
+    const index = current.findIndex((line) => line.variantId === itemId);
+
+    if (index < 0) {
+      throw new AppError({
+        code: 'NOT_FOUND',
+        message: 'Bag item not found',
+        statusCode: 404,
+      });
+    }
+
+    if (parsed.data.quantity === 0) {
+      current.splice(index, 1);
+    } else {
+      current[index] = { variantId: itemId, quantity: parsed.data.quantity };
+    }
+
+    bagStore.set(key, current);
+    return reply.status(200).send(formatBagResponse(current));
+  });
+
+  app.delete('/v1/bag/items/:itemId', async (request, reply) => {
+    const { itemId } = request.params as { itemId: string };
+    const key = getSessionKey(request);
+    const current = (bagStore.get(key) ?? []).filter((line) => line.variantId !== itemId);
+    bagStore.set(key, current);
+    return reply.status(200).send(formatBagResponse(current));
   });
 
   app.post('/v1/bag/quote', async (request, reply) => {
@@ -113,7 +155,11 @@ export async function bagRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const quote = calculateBagQuote(parsed.data.items, 'STANDARD', parsed.data.couponCode);
+    const quote = calculateBagQuote(
+      parsed.data.items,
+      parsed.data.deliveryOption ?? 'STANDARD',
+      parsed.data.couponCode,
+    );
     return reply.status(200).send(quote);
   });
 }

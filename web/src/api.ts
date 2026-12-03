@@ -2,7 +2,11 @@ export interface Category {
   id: string;
   name: string;
   slug: string;
-  imageUrl: string | null;
+  description: string;
+  imageUrl: string;
+  itemCount: number;
+  minPricePaise: number;
+  maxPricePaise: number;
 }
 
 export interface ProductVariant {
@@ -20,6 +24,9 @@ export interface Product {
   title: string;
   slug: string;
   startingPricePaise: number;
+  mrpPaise: number;
+  categoryId: string;
+  categoryName: string;
   images: string[];
 }
 
@@ -36,6 +43,7 @@ export interface DropSummary {
   startsAt: string;
   endsAt: string;
   status: 'UPCOMING' | 'LIVE' | 'ENDED';
+  notified?: boolean;
 }
 
 export interface DropDetail extends DropSummary {
@@ -58,6 +66,7 @@ export interface BagItem {
   brand?: string | null;
   size?: string | null;
   sku?: string | null;
+  imageUrl?: string | null;
 }
 
 export interface BagResponse {
@@ -66,7 +75,20 @@ export interface BagResponse {
   shippingFeePaise: number;
   taxPaise: number;
   totalPaise: number;
+  appliedCoupon?: string | null;
   items: BagItem[];
+}
+
+export interface AddressRecord {
+  id: string;
+  name: string;
+  phone: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  isDefault: boolean;
 }
 
 export interface OrderRecord {
@@ -88,6 +110,19 @@ export interface OrderRecord {
     status: string;
     at: string;
     note: string | null;
+  }>;
+}
+
+export interface VaultStatus {
+  streakDays: number;
+  gemsBalance: number;
+  membershipTier: 'MEMBER' | 'SILVER' | 'GOLD';
+  estimatedSavingsPaise: number;
+  perks: Array<{
+    id: string;
+    title: string;
+    description: string;
+    unlocked: boolean;
   }>;
 }
 
@@ -153,6 +188,15 @@ export const api = {
   getDrops: () =>
     request<{ active: DropSummary[]; upcoming: DropSummary[]; ended: DropSummary[] }>('/v1/drops'),
   getDropDetail: (id: string) => request<DropDetail>(`/v1/drops/${id}`),
+  notifyDrop: (id: string) =>
+    request<{ dropId: string; subscribed: boolean; message: string }>(`/v1/drops/${id}/notify`, {
+      method: 'POST',
+    }),
+  getWishlist: () => request<{ items: Product[] }>('/v1/wishlist'),
+  addToWishlist: (productId: string) =>
+    request<{ success: boolean }>(`/v1/wishlist/${productId}`, { method: 'POST' }),
+  removeFromWishlist: (productId: string) =>
+    request<{ success: boolean }>(`/v1/wishlist/${productId}`, { method: 'DELETE' }),
   requestOtp: (phone: string) =>
     request<{ message: string; expiresAt: string; resendCooldownSeconds: number }>(
       '/v1/auth/otp/request',
@@ -169,6 +213,39 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ variantId, quantity }),
     }),
+  updateBagItem: (variantId: string, quantity: number) =>
+    request<BagResponse>(`/v1/bag/items/${variantId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ quantity }),
+    }),
+  removeBagItem: (variantId: string) =>
+    request<BagResponse>(`/v1/bag/items/${variantId}`, {
+      method: 'DELETE',
+    }),
+  quoteBag: (payload: {
+    items: Array<{ variantId: string; quantity: number }>;
+    couponCode?: string;
+    deliveryOption?: 'STANDARD' | 'EXPRESS';
+  }) =>
+    request<BagResponse>('/v1/bag/quote', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getAddresses: () => request<AddressRecord[]>('/v1/addresses'),
+  createAddress: (payload: {
+    name: string;
+    phone: string;
+    line1: string;
+    line2?: string;
+    city: string;
+    state: string;
+    pincode: string;
+    isDefault?: boolean;
+  }) =>
+    request<AddressRecord>('/v1/addresses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   createOrder: (payload: {
     items: Array<{ variantId: string; quantity: number }>;
     addressId: string;
@@ -181,4 +258,5 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getOrders: () => request<{ items: OrderRecord[] }>('/v1/orders'),
+  getVault: () => request<VaultStatus>('/v1/vault'),
 };

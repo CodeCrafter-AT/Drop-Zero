@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../app.js';
-import { CATEGORIES, PRODUCTS, type Product } from '../data/seed.js';
+import { CATEGORIES, PRODUCTS, toProductSummary } from '../data/seed.js';
 
 const catalogQuerySchema = z.object({
   query: z.string().trim().optional(),
@@ -32,6 +32,7 @@ function filterAndPaginateProducts(rawQuery: unknown) {
       const matches =
         p.title.toLowerCase().includes(q) ||
         p.brand.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q);
       if (!matches) return false;
     }
@@ -52,16 +53,11 @@ function filterAndPaginateProducts(rawQuery: unknown) {
   const hasMore = offset + limit < filtered.length;
   const nextCursor = hasMore ? String(offset + limit) : null;
 
-  const items: Product[] = page.map(({ id, brand, title, slug, startingPricePaise, images }) => ({
-    id,
-    brand,
-    title,
-    slug,
-    startingPricePaise,
-    images,
-  }));
-
-  return { items, nextCursor, hasMore };
+  return {
+    items: page.map(toProductSummary),
+    nextCursor,
+    hasMore,
+  };
 }
 
 export async function catalogRoutes(app: FastifyInstance): Promise<void> {

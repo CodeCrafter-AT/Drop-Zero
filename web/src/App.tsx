@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   api,
   formatInr,
+  type AddressRecord,
   type AuthUser,
   type BagResponse,
   type Category,
@@ -10,36 +11,68 @@ import {
   type OrderRecord,
   type Product,
   type ProductDetail,
+  type VaultStatus,
 } from './api.ts';
 
-type Tab = 'catalog' | 'drops' | 'orders';
+type Tab = 'catalog' | 'drops' | 'wishlist' | 'orders' | 'vault';
 
-function ProductThumb({ product }: { product: Product }) {
+function FallbackMonogram({ label, sub }: { label: string; sub: string }) {
+  return (
+    <div className="monogram">
+      <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <rect x="1" y="1" width="38" height="38" stroke="#000000" strokeWidth="1.5" />
+        <text
+          x="50%"
+          y="54%"
+          textAnchor="middle"
+          dominantBaseline="middle"
+          fill="#000000"
+          fontSize="13"
+          fontWeight="700"
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {label.slice(0, 2).toUpperCase()}
+        </text>
+      </svg>
+      <span className="mono" style={{ fontSize: 10 }}>
+        {sub}
+      </span>
+    </div>
+  );
+}
+
+function MediaImage({
+  src,
+  alt,
+  fallbackLabel,
+  fallbackSub,
+}: {
+  src?: string | null;
+  alt: string;
+  fallbackLabel: string;
+  fallbackSub: string;
+}) {
   const [failed, setFailed] = useState(false);
 
-  if (failed || product.images.length === 0) {
-    return (
-      <div className="monogram">
-        <span className="monogram-letters">{product.brand.slice(0, 2).toUpperCase()}</span>
-        <span className="mono" style={{ fontSize: 11 }}>
-          {product.slug.toUpperCase()}
-        </span>
-      </div>
-    );
+  if (!src || failed) {
+    return <FallbackMonogram label={fallbackLabel} sub={fallbackSub} />;
   }
 
-  return (
-    <img
-      src={product.images[0]}
-      alt={product.title}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
-  );
+  return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} />;
+}
+
+function formatCountdown(targetIso: string, nowMs: number): string {
+  const diff = Math.max(0, Date.parse(targetIso) - nowMs);
+  const totalSec = Math.floor(diff / 1000);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
 export function App() {
   const [tab, setTab] = useState<Tab>('catalog');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -48,9 +81,14 @@ export function App() {
     upcoming: DropSummary[];
     ended: DropSummary[];
   }>({ active: [], upcoming: [], ended: [] });
-  const [activeDropDetail, setActiveDropDetail] = useState<DropDetail | null>(null);
+  const [selectedDropId, setSelectedDropId] = useState<string>('');
+  const [selectedDropDetail, setSelectedDropDetail] = useState<DropDetail | null>(null);
+  const [wishlist, setWishlist] = useState<Product[]>([]);
   const [bag, setBag] = useState<BagResponse | null>(null);
+  const [addresses, setAddresses] = useState<AddressRecord[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>('');
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [vault, setVault] = useState<VaultStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,6 +99,19 @@ export function App() {
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [bagOpen, setBagOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [showNewAddress, setShowNewAddress] = useState(false);
+
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState('');
+
+  const [newAddr, setNewAddr] = useState({
+    name: '',
+    phone: '+919876543210',
+    line1: '',
+    city: '',
+    state: '',
+    pincode: '',
+  });
 
   const [phone, setPhone] = useState('+919876543210');
   const [otpCode, setOtpCode] = useState('123456');
@@ -82,12 +133,38 @@ export function App() {
     }, 3200);
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const refreshBag = useCallback(async () => {
     try {
       const data = await api.getBag();
       setBag(data);
     } catch {
-      // ignore initial bag errors
+      // ignore
+    }
+  }, []);
+
+  const refreshWishlist = useCallback(async () => {
+    try {
+      const data = await api.getWishlist();
+      setWishlist(data.items);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshAddresses = useCallback(async () => {
+    try {
+      const data = await api.getAddresses();
+      setAddresses(data);
+      if (data.length > 0) {
+        setSelectedAddressId((curr) => curr || data[0].id);
+      }
+    } catch {
+      // ignore
     }
   }, []);
 
@@ -95,6 +172,15 @@ export function App() {
     try {
       const data = await api.getOrders();
       setOrders(data.items);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshVault = useCallback(async () => {
+    try {
+      const data = await api.getVault();
+      setVault(data);
     } catch {
       // ignore
     }
@@ -118,11 +204,19 @@ export function App() {
         if (!active) return;
         setApiHealthy(health.status === 'ok');
         setDrops(dropsData);
-        if (dropsData.active[0]) {
-          const detail = await api.getDropDetail(dropsData.active[0].id);
-          if (active) setActiveDropDetail(detail);
+        const initialDrop = dropsData.active[0] ?? dropsData.upcoming[0] ?? dropsData.ended[0];
+        if (initialDrop) {
+          setSelectedDropId(initialDrop.id);
+          const detail = await api.getDropDetail(initialDrop.id);
+          if (active) setSelectedDropDetail(detail);
         }
-        await Promise.all([refreshBag(), refreshOrders()]);
+        await Promise.all([
+          refreshBag(),
+          refreshWishlist(),
+          refreshAddresses(),
+          refreshOrders(),
+          refreshVault(),
+        ]);
       } catch {
         if (active) setApiHealthy(false);
       } finally {
@@ -132,13 +226,41 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [refreshBag, refreshOrders]);
+  }, [refreshAddresses, refreshBag, refreshOrders, refreshVault, refreshWishlist]);
 
   useEffect(() => {
     loadCatalog().catch(() => {
       notify('Unable to load catalog');
     });
   }, [loadCatalog, notify]);
+
+  async function selectDrop(dropId: string) {
+    setSelectedDropId(dropId);
+    try {
+      const detail = await api.getDropDetail(dropId);
+      setSelectedDropDetail(detail);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to load drop');
+    }
+  }
+
+  async function handleNotifyDrop(dropId: string) {
+    setBusy(true);
+    try {
+      const res = await api.notifyDrop(dropId);
+      const updated = await api.getDrops();
+      setDrops(updated);
+      if (selectedDropId === dropId) {
+        const detail = await api.getDropDetail(dropId);
+        setSelectedDropDetail(detail);
+      }
+      notify(res.message);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to reserve drop');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function openProduct(id: string) {
     try {
@@ -148,6 +270,22 @@ export function App() {
       setSelectedVariantId(firstAvailable?.id ?? '');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load product');
+    }
+  }
+
+  async function toggleWishlist(productId: string) {
+    const isSaved = wishlist.some((p) => p.id === productId);
+    try {
+      if (isSaved) {
+        await api.removeFromWishlist(productId);
+        notify('Removed from wishlist');
+      } else {
+        await api.addToWishlist(productId);
+        notify('Saved to wishlist');
+      }
+      await refreshWishlist();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Wishlist update failed');
     }
   }
 
@@ -161,6 +299,68 @@ export function App() {
       notify('Added to bag');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not add item');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateBagQty(variantId: string, nextQty: number) {
+    setBusy(true);
+    try {
+      const updated =
+        nextQty <= 0
+          ? await api.removeBagItem(variantId)
+          : await api.updateBagItem(variantId, nextQty);
+      setBag(updated);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not update bag');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApplyCoupon() {
+    if (!bag || bag.items.length === 0) return;
+    setBusy(true);
+    try {
+      const quoted = await api.quoteBag({
+        items: bag.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
+        couponCode: couponInput.trim() || undefined,
+        deliveryOption,
+      });
+      setBag((prev) => (prev ? { ...prev, ...quoted, items: prev.items } : quoted));
+      if (quoted.appliedCoupon) {
+        setAppliedCoupon(quoted.appliedCoupon);
+        notify(`Promo ${quoted.appliedCoupon} applied`);
+      } else {
+        setAppliedCoupon('');
+        notify('Invalid code — try DROPZERO10 or NOIR20');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Quote failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveAddress() {
+    setBusy(true);
+    try {
+      const created = await api.createAddress({ ...newAddr, isDefault: true });
+      await refreshAddresses();
+      setSelectedAddressId(created.id);
+      setShowNewAddress(false);
+      setNewAddr({
+        name: '',
+        phone: '+919876543210',
+        line1: '',
+        city: '',
+        state: '',
+        pincode: '',
+      });
+      notify('Shipping address saved');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Invalid address fields');
     } finally {
       setBusy(false);
     }
@@ -202,14 +402,14 @@ export function App() {
     try {
       const order = await api.createOrder({
         items: bag.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
-        addressId: '55555555-5555-4555-8555-555555555501',
+        addressId: selectedAddressId || '55555555-5555-4555-8555-555555555501',
         deliveryOption,
         paymentMethod,
       });
-      await refreshOrders();
+      await Promise.all([refreshBag(), refreshOrders(), refreshVault()]);
       setBagOpen(false);
       setTab('orders');
-      notify(`Order ${order.id.slice(0, 8)} created (${order.status})`);
+      notify(`Order #${order.id.slice(0, 8).toUpperCase()} placed (${order.status})`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Order creation failed');
     } finally {
@@ -218,12 +418,13 @@ export function App() {
   }
 
   const bagCount = bag?.items.reduce((acc, item) => acc + item.quantity, 0) ?? 0;
+  const allDropsList = [...drops.active, ...drops.upcoming, ...drops.ended];
 
   return (
     <div className="shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand">
+          <div className="brand" onClick={() => setTab('catalog')}>
             <span className="brand-mark">0</span>
             <span>DROPZERO</span>
           </div>
@@ -242,10 +443,22 @@ export function App() {
               Drops ({drops.active.length})
             </button>
             <button
+              className={`nav-btn ${tab === 'wishlist' ? 'active' : ''}`}
+              onClick={() => setTab('wishlist')}
+            >
+              Wishlist ({wishlist.length})
+            </button>
+            <button
               className={`nav-btn ${tab === 'orders' ? 'active' : ''}`}
               onClick={() => setTab('orders')}
             >
               Orders ({orders.length})
+            </button>
+            <button
+              className={`nav-btn ${tab === 'vault' ? 'active' : ''}`}
+              onClick={() => setTab('vault')}
+            >
+              Vault
             </button>
             <a className="nav-btn" href="/docs">
               API Docs
@@ -273,18 +486,21 @@ export function App() {
             <section className="hero">
               <div>
                 <div className="hero-eyebrow mono">NOIR LUXURY // LIMITED RELEASE PLATFORM</div>
-                <h1>Simulated drops. Zero compromises.</h1>
+                <h1>Minimalist drops. Engineered precision.</h1>
                 <p>
-                  Stark monochrome storefront wired directly to the DropZero Fastify API. Browse
-                  limited releases, verify via OTP, reserve stock in your bag, and simulate UPI/COD
-                  checkout.
+                  Curated horology, heavyweight apparel, technical footwear, and carry essentials.
+                  Browse categories, save to your wishlist, apply promo codes, and simulate UPI or
+                  COD checkout.
                 </p>
                 <div className="hero-actions">
                   <button className="btn btn-primary" onClick={() => setTab('drops')}>
-                    View Live Drops
+                    Explore Live Drops
+                  </button>
+                  <button className="btn" onClick={() => setTab('vault')}>
+                    Open Vault ({vault ? `${vault.gemsBalance} Gems` : 'Rewards'})
                   </button>
                   <a className="btn" href="/docs">
-                    OpenAPI Portal
+                    OpenAPI Docs
                   </a>
                 </div>
               </div>
@@ -292,31 +508,88 @@ export function App() {
               {drops.active[0] && (
                 <div className="drop-card">
                   <div className="row" style={{ marginBottom: 10 }}>
-                    <span className="badge">{drops.active[0].status}</span>
+                    <span className="badge">LIVE NOW</span>
                     <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
-                      {activeDropDetail ? `${activeDropDetail.items.length} ITEMS` : 'CAPSULE'}
+                      ENDS IN {formatCountdown(drops.active[0].endsAt, nowMs)}
                     </span>
                   </div>
                   <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{drops.active[0].title}</h2>
                   <p style={{ margin: '0 0 14px', fontSize: 12, color: '#666666' }}>
-                    Ends {new Date(drops.active[0].endsAt).toLocaleString()}
+                    {selectedDropDetail
+                      ? `${selectedDropDetail.items.length} limited allocation pieces available`
+                      : 'Limited release capsule'}
                   </p>
-                  {activeDropDetail?.items[0] && (
+                  <div className="row">
                     <button
                       className="btn btn-primary"
-                      style={{ width: '100%' }}
-                      onClick={() => openProduct(activeDropDetail.items[0].product.id)}
+                      style={{ flex: 1 }}
+                      onClick={() => setTab('drops')}
                     >
-                      Inspect Featured Piece
+                      Enter Drop
                     </button>
-                  )}
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => handleNotifyDrop(drops.active[0].id)}
+                    >
+                      {drops.active[0].notified ? 'Reserved' : 'Reserve Access'}
+                    </button>
+                  </div>
                 </div>
               )}
             </section>
 
             <section>
               <div className="section-header">
-                <h2 className="section-title">Catalog ({products.length})</h2>
+                <h2 className="section-title">Shop by Category</h2>
+                {selectedCategory && (
+                  <button className="btn" onClick={() => setSelectedCategory('')}>
+                    Clear Filter
+                  </button>
+                )}
+              </div>
+
+              <div className="cat-grid">
+                {categories.map((cat) => {
+                  const isActive = selectedCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`cat-card ${isActive ? 'active' : ''}`}
+                      onClick={() => setSelectedCategory(isActive ? '' : cat.id)}
+                    >
+                      <div className="cat-media">
+                        <MediaImage
+                          src={cat.imageUrl}
+                          alt={cat.name}
+                          fallbackLabel={cat.name}
+                          fallbackSub={cat.slug.toUpperCase()}
+                        />
+                      </div>
+                      <div className="cat-body">
+                        <div className="row">
+                          <strong style={{ fontSize: 14 }}>{cat.name}</strong>
+                          <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                            {cat.itemCount} ITEMS
+                          </span>
+                        </div>
+                        <span style={{ fontSize: 12, color: '#666666', lineHeight: 1.4 }}>
+                          {cat.description}
+                        </span>
+                        <span className="mono" style={{ fontSize: 11, color: '#000000' }}>
+                          {formatInr(cat.minPricePaise)} – {formatInr(cat.maxPricePaise)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section>
+              <div className="section-header">
+                <h2 className="section-title">Purchase Catalog ({products.length})</h2>
                 <div className="filters">
                   <input
                     className="input"
@@ -361,23 +634,49 @@ export function App() {
                 </p>
               ) : (
                 <div className="grid">
-                  {products.map((product) => (
-                    <article key={product.id} className="card">
-                      <div className="card-media">
-                        <ProductThumb product={product} />
-                      </div>
-                      <div className="card-body">
-                        <span className="card-brand mono">{product.brand}</span>
-                        <h3 className="card-title">{product.title}</h3>
-                        <div className="card-footer">
-                          <span className="price mono">{formatInr(product.startingPricePaise)}</span>
-                          <button className="btn" onClick={() => openProduct(product.id)}>
-                            Select Size
+                  {products.map((product) => {
+                    const saved = wishlist.some((w) => w.id === product.id);
+                    return (
+                      <article key={product.id} className="card">
+                        <div className="card-media">
+                          <button
+                            type="button"
+                            className={`icon-btn card-wishlist ${saved ? 'active' : ''}`}
+                            aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'}
+                            onClick={() => toggleWishlist(product.id)}
+                          >
+                            {saved ? '♥' : '♡'}
                           </button>
+                          <MediaImage
+                            src={product.images[0]}
+                            alt={product.title}
+                            fallbackLabel={product.brand}
+                            fallbackSub={product.slug.toUpperCase()}
+                          />
                         </div>
-                      </div>
-                    </article>
-                  ))}
+                        <div className="card-body">
+                          <div className="row">
+                            <span className="card-brand mono">{product.brand}</span>
+                            <span className="mono" style={{ fontSize: 10, color: '#666666' }}>
+                              {product.categoryName}
+                            </span>
+                          </div>
+                          <h3 className="card-title">{product.title}</h3>
+                          <div className="card-footer">
+                            <span className="price mono">
+                              {formatInr(product.startingPricePaise)}
+                              {product.mrpPaise > product.startingPricePaise && (
+                                <span className="strike">{formatInr(product.mrpPaise)}</span>
+                              )}
+                            </span>
+                            <button className="btn" onClick={() => openProduct(product.id)}>
+                              Select Size
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -387,57 +686,176 @@ export function App() {
         {tab === 'drops' && (
           <section>
             <div className="section-header">
-              <h2 className="section-title">Drop Schedule</h2>
+              <h2 className="section-title">Live & Upcoming Drops</h2>
             </div>
 
-            {activeDropDetail && (
-              <div className="drop-card" style={{ marginBottom: 24 }}>
-                <div className="row" style={{ marginBottom: 12 }}>
-                  <span className="badge">{activeDropDetail.status}</span>
-                  <span className="mono" style={{ fontSize: 12, color: '#666666' }}>
-                    {activeDropDetail.id.slice(0, 8)}
-                  </span>
-                </div>
-                <h3 style={{ margin: '0 0 16px', fontSize: 22 }}>{activeDropDetail.title}</h3>
-                <div className="grid">
-                  {activeDropDetail.items.map((item) => (
-                    <div key={item.variant.id} className="card" style={{ padding: 16 }}>
-                      <div className="row">
-                        <span className="card-brand mono">{item.product.brand}</span>
-                        <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
-                          {item.remaining}/{item.allocation} LEFT
-                        </span>
-                      </div>
-                      <h4 style={{ margin: '8px 0 4px' }}>{item.product.title}</h4>
-                      <p className="mono" style={{ margin: '0 0 12px', fontSize: 12, color: '#666666' }}>
-                        Size {item.variant.size} · {formatInr(item.variant.pricePaise)}
-                      </p>
+            <div className="cat-grid" style={{ marginBottom: 24 }}>
+              {allDropsList.map((drop) => {
+                const isSelected = selectedDropId === drop.id;
+                const badgeText =
+                  drop.status === 'LIVE'
+                    ? 'LIVE NOW'
+                    : drop.status === 'UPCOMING'
+                      ? 'UPCOMING'
+                      : 'ENDED';
+                const timerText =
+                  drop.status === 'LIVE'
+                    ? `Ends in ${formatCountdown(drop.endsAt, nowMs)}`
+                    : drop.status === 'UPCOMING'
+                      ? `Starts in ${formatCountdown(drop.startsAt, nowMs)}`
+                      : 'Closed';
+
+                return (
+                  <div
+                    key={drop.id}
+                    className={`cat-card ${isSelected ? 'active' : ''}`}
+                    style={{ padding: 16, cursor: 'pointer' }}
+                    onClick={() => selectDrop(drop.id)}
+                  >
+                    <div className="row" style={{ marginBottom: 10 }}>
+                      <span className={`badge ${drop.status === 'ENDED' ? 'muted' : ''}`}>
+                        {badgeText}
+                      </span>
+                      <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                        {timerText}
+                      </span>
+                    </div>
+                    <strong style={{ fontSize: 15, marginBottom: 10 }}>{drop.title}</strong>
+                    {drop.status !== 'ENDED' && (
                       <button
-                        className="btn btn-primary"
-                        disabled={busy || !item.variant.inStock}
-                        onClick={() => handleAddToBag(item.variant.id)}
+                        type="button"
+                        className={`btn ${drop.notified ? '' : 'btn-primary'}`}
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleNotifyDrop(drop.id);
+                        }}
                       >
-                        Simulate Purchase
+                        {drop.notified
+                          ? 'Access Reserved ✓'
+                          : drop.status === 'LIVE'
+                            ? 'Reserve Priority Access'
+                            : 'Notify Me'}
                       </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {selectedDropDetail && (
+              <div className="drop-card">
+                <div className="row" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+                  <div>
+                    <span className={`badge ${selectedDropDetail.status === 'ENDED' ? 'muted' : ''}`}>
+                      {selectedDropDetail.status === 'LIVE' ? 'LIVE NOW' : selectedDropDetail.status}
+                    </span>
+                    <h3 style={{ margin: '8px 0 0', fontSize: 20 }}>{selectedDropDetail.title}</h3>
+                  </div>
+                  {selectedDropDetail.status !== 'ENDED' && (
+                    <button
+                      className="btn btn-primary"
+                      disabled={busy}
+                      onClick={() => handleNotifyDrop(selectedDropDetail.id)}
+                    >
+                      {selectedDropDetail.notified ? 'Drop Alert Active ✓' : 'Reserve Drop Access'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid">
+                  {selectedDropDetail.items.map((item) => (
+                    <div key={item.variant.id} className="card">
+                      <div className="card-media">
+                        <MediaImage
+                          src={item.product.images[0]}
+                          alt={item.product.title}
+                          fallbackLabel={item.product.brand}
+                          fallbackSub={item.product.slug.toUpperCase()}
+                        />
+                      </div>
+                      <div className="card-body">
+                        <div className="row">
+                          <span className="card-brand mono">{item.product.brand}</span>
+                          <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                            {item.remaining}/{item.allocation} LEFT
+                          </span>
+                        </div>
+                        <h4 className="card-title">{item.product.title}</h4>
+                        <p className="mono" style={{ margin: 0, fontSize: 12, color: '#666666' }}>
+                          Size {item.variant.size} · {formatInr(item.variant.pricePaise)}
+                        </p>
+                        <div className="card-footer">
+                          <button
+                            className="btn btn-primary"
+                            style={{ width: '100%' }}
+                            disabled={
+                              busy || !item.variant.inStock || selectedDropDetail.status === 'ENDED'
+                            }
+                            onClick={() => handleAddToBag(item.variant.id)}
+                          >
+                            {selectedDropDetail.status === 'ENDED'
+                              ? 'Drop Ended'
+                              : 'Simulate Purchase'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
             )}
+          </section>
+        )}
 
-            <div className="grid">
-              {[...drops.upcoming, ...drops.ended].map((drop) => (
-                <div key={drop.id} className="card" style={{ padding: 18 }}>
-                  <div className="row" style={{ marginBottom: 10 }}>
-                    <span className="badge muted">{drop.status}</span>
-                  </div>
-                  <h3 style={{ margin: '0 0 8px', fontSize: 17 }}>{drop.title}</h3>
-                  <p className="mono" style={{ margin: 0, fontSize: 12, color: '#666666' }}>
-                    Starts: {new Date(drop.startsAt).toLocaleString()}
-                  </p>
-                </div>
-              ))}
+        {tab === 'wishlist' && (
+          <section>
+            <div className="section-header">
+              <h2 className="section-title">Saved Wishlist ({wishlist.length})</h2>
+              <button className="btn" onClick={() => setTab('catalog')}>
+                Browse Catalog
+              </button>
             </div>
+            {wishlist.length === 0 ? (
+              <div className="drop-card">
+                <p style={{ margin: '0 0 12px', color: '#666666' }}>
+                  No saved pieces yet. Tap the heart icon on any product card to save it here.
+                </p>
+                <button className="btn btn-primary" onClick={() => setTab('catalog')}>
+                  Explore Pieces
+                </button>
+              </div>
+            ) : (
+              <div className="grid">
+                {wishlist.map((product) => (
+                  <article key={product.id} className="card">
+                    <div className="card-media">
+                      <MediaImage
+                        src={product.images[0]}
+                        alt={product.title}
+                        fallbackLabel={product.brand}
+                        fallbackSub={product.slug.toUpperCase()}
+                      />
+                    </div>
+                    <div className="card-body">
+                      <span className="card-brand mono">{product.brand}</span>
+                      <h3 className="card-title">{product.title}</h3>
+                      <div className="card-footer">
+                        <span className="price mono">{formatInr(product.startingPricePaise)}</span>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button className="btn" onClick={() => toggleWishlist(product.id)}>
+                            Remove
+                          </button>
+                          <button className="btn btn-primary" onClick={() => openProduct(product.id)}>
+                            Buy
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
@@ -483,6 +901,59 @@ export function App() {
                   </div>
                 ))}
               </div>
+            )}
+          </section>
+        )}
+
+        {tab === 'vault' && (
+          <section>
+            <div className="section-header">
+              <h2 className="section-title">DropZero Rewards Vault</h2>
+              <button className="btn" onClick={() => refreshVault()}>
+                Sync Vault
+              </button>
+            </div>
+            {vault ? (
+              <>
+                <div className="vault-stats">
+                  <div className="stat-box">
+                    <div className="stat-label mono">Membership Tier</div>
+                    <div className="stat-val mono">{vault.membershipTier}</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-label mono">Vault Gems</div>
+                    <div className="stat-val mono">{vault.gemsBalance}</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-label mono">Active Streak</div>
+                    <div className="stat-val mono">{vault.streakDays} DAYS</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-label mono">Estimated Savings</div>
+                    <div className="stat-val mono">{formatInr(vault.estimatedSavingsPaise)}</div>
+                  </div>
+                </div>
+
+                <div className="grid">
+                  {vault.perks.map((perk) => (
+                    <div key={perk.id} className="drop-card">
+                      <div className="row" style={{ marginBottom: 8 }}>
+                        <span className={`badge ${perk.unlocked ? '' : 'muted'}`}>
+                          {perk.unlocked ? 'UNLOCKED' : 'LOCKED'}
+                        </span>
+                      </div>
+                      <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{perk.title}</h3>
+                      <p style={{ margin: 0, fontSize: 13, color: '#666666', lineHeight: 1.5 }}>
+                        {perk.description}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="mono" style={{ color: '#666666' }}>
+                Loading Vault status...
+              </p>
             )}
           </section>
         )}
@@ -580,8 +1051,37 @@ export function App() {
                         <strong>{item.productTitle || item.variantId}</strong>
                         <span className="mono">{formatInr(item.totalPricePaise)}</span>
                       </div>
-                      <div className="mono" style={{ fontSize: 11, color: '#666666', marginTop: 4 }}>
-                        {item.brand} · Size {item.size} · Qty {item.quantity}
+                      <div className="mono" style={{ fontSize: 11, color: '#666666', margin: '4px 0 10px' }}>
+                        {item.brand} · Size {item.size}
+                      </div>
+                      <div className="row">
+                        <div className="qty-controls">
+                          <button
+                            type="button"
+                            className="qty-btn"
+                            disabled={busy}
+                            onClick={() => handleUpdateBagQty(item.variantId, item.quantity - 1)}
+                          >
+                            −
+                          </button>
+                          <span className="qty-val mono">{item.quantity}</span>
+                          <button
+                            type="button"
+                            className="qty-btn"
+                            disabled={busy}
+                            onClick={() => handleUpdateBagQty(item.variantId, item.quantity + 1)}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          onClick={() => handleUpdateBagQty(item.variantId, 0)}
+                        >
+                          Remove
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -589,11 +1089,32 @@ export function App() {
 
                 <div className="divider" />
 
+                <div className="row" style={{ marginBottom: 12 }}>
+                  <input
+                    className="input mono"
+                    style={{ flex: 1 }}
+                    placeholder="Promo code (DROPZERO10)"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value)}
+                  />
+                  <button type="button" className="btn" disabled={busy} onClick={handleApplyCoupon}>
+                    Apply
+                  </button>
+                </div>
+
                 <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
                   <div className="row">
                     <span style={{ color: '#666666' }}>Subtotal</span>
                     <span className="mono">{formatInr(bag.subtotalPaise)}</span>
                   </div>
+                  {bag.discountPaise > 0 && (
+                    <div className="row">
+                      <span style={{ color: '#666666' }}>
+                        Discount {appliedCoupon ? `(${appliedCoupon})` : ''}
+                      </span>
+                      <span className="mono">-{formatInr(bag.discountPaise)}</span>
+                    </div>
+                  )}
                   <div className="row">
                     <span style={{ color: '#666666' }}>Shipping</span>
                     <span className="mono">{formatInr(bag.shippingFeePaise)}</span>
@@ -611,6 +1132,77 @@ export function App() {
                 <div className="divider" />
 
                 <div style={{ display: 'grid', gap: 10 }}>
+                  <div className="row">
+                    <label className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                      SHIPPING ADDRESS
+                    </label>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '4px 8px' }}
+                      onClick={() => setShowNewAddress((s) => !s)}
+                    >
+                      {showNewAddress ? 'Cancel' : '+ Add Address'}
+                    </button>
+                  </div>
+
+                  {showNewAddress ? (
+                    <div className="drop-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
+                      <input
+                        className="input"
+                        placeholder="Full name"
+                        value={newAddr.name}
+                        onChange={(e) => setNewAddr({ ...newAddr, name: e.target.value })}
+                      />
+                      <input
+                        className="input"
+                        placeholder="Address line 1"
+                        value={newAddr.line1}
+                        onChange={(e) => setNewAddr({ ...newAddr, line1: e.target.value })}
+                      />
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <input
+                          className="input"
+                          placeholder="City"
+                          value={newAddr.city}
+                          onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })}
+                        />
+                        <input
+                          className="input"
+                          placeholder="State"
+                          value={newAddr.state}
+                          onChange={(e) => setNewAddr({ ...newAddr, state: e.target.value })}
+                        />
+                      </div>
+                      <input
+                        className="input mono"
+                        placeholder="6-digit Pincode"
+                        value={newAddr.pincode}
+                        onChange={(e) => setNewAddr({ ...newAddr, pincode: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={handleSaveAddress}
+                      >
+                        Save Address
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      className="select"
+                      value={selectedAddressId}
+                      onChange={(e) => setSelectedAddressId(e.target.value)}
+                    >
+                      {addresses.map((addr) => (
+                        <option key={addr.id} value={addr.id}>
+                          {addr.name} — {addr.line1}, {addr.city} ({addr.pincode})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
                   <label className="mono" style={{ fontSize: 11, color: '#666666' }}>
                     PAYMENT METHOD
                   </label>
@@ -663,7 +1255,8 @@ export function App() {
               </button>
             </div>
             <p style={{ margin: '0 0 14px', fontSize: 13, color: '#666666' }}>
-              Enter an Indian mobile number (`+91XXXXXXXXXX`). Demo OTP is <span className="mono">123456</span>.
+              Enter an Indian mobile number (`+91XXXXXXXXXX`). Demo OTP is{' '}
+              <span className="mono">123456</span>.
             </p>
             <div style={{ display: 'grid', gap: 10 }}>
               <input

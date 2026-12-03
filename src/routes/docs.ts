@@ -104,6 +104,7 @@ export async function docsRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/docs', async (_request, reply) => sendDocsHtml(reply));
   app.get('/docs/', async (_request, reply) => sendDocsHtml(reply));
+  app.get('/docs.html', async (_request, reply) => sendDocsHtml(reply));
 
   app.get('/assets/*', async (request, reply) => {
     const wildcard = (request.params as { '*': string })['*'];

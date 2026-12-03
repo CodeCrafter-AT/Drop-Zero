@@ -11,6 +11,9 @@ import { dropsRoutes } from './routes/drops.js';
 import { authRoutes } from './routes/auth.js';
 import { bagRoutes } from './routes/bag.js';
 import { ordersRoutes } from './routes/orders.js';
+import { wishlistRoutes } from './routes/wishlist.js';
+import { addressRoutes } from './routes/addresses.js';
+import { vaultRoutes } from './routes/vault.js';
 
 export interface AppErrorOptions {
   code: string;
@@ -111,7 +114,7 @@ export async function buildApp(customConfig?: Config) {
       cleanPath.startsWith('/api/') ||
       /\.[a-z0-9]+$/i.test(cleanPath);
 
-    if (request.method === 'GET' && !isApiOrAsset) {
+    if ((request.method === 'GET' || request.method === 'HEAD') && !isApiOrAsset) {
       const indexHtml = await getWebIndexHtml();
       if (indexHtml) {
         return reply
@@ -147,6 +150,9 @@ export async function buildApp(customConfig?: Config) {
   await app.register(async (instance) => authRoutes(instance, cfg));
   await app.register(bagRoutes);
   await app.register(ordersRoutes);
+  await app.register(wishlistRoutes);
+  await app.register(addressRoutes);
+  await app.register(vaultRoutes);
 
   return app;
 }

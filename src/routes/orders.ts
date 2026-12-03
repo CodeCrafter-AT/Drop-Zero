@@ -3,12 +3,14 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../app.js';
 import {
+  bagStore,
   calculateBagQuote,
   findVariantById,
   idempotencyStore,
   ordersStore,
   type StoredOrder,
 } from '../data/seed.js';
+import { getSessionKey } from '../utils/session.js';
 
 const createOrderSchema = z.object({
   items: z
@@ -107,6 +109,7 @@ export async function ordersRoutes(app: FastifyInstance): Promise<void> {
     if (idempotencyKey) {
       idempotencyStore.set(idempotencyKey, order);
     }
+    bagStore.delete(getSessionKey(request));
 
     return reply.status(201).send(order);
   });
