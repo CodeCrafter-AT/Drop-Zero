@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   formatInr,
@@ -13,6 +13,16 @@ import {
   type ProductDetail,
   type VaultStatus,
 } from './api.ts';
+import { CommandPalette } from './components/CommandPalette.tsx';
+import { CompareModal } from './components/CompareModal.tsx';
+import { DigitalPassportCard, SvgBarcode } from './components/DigitalPassportCard.tsx';
+import { HoldToCopButton } from './components/HoldToCopButton.tsx';
+import { MagneticButton } from './components/MagneticButton.tsx';
+import { ProductQuickView } from './components/ProductQuickView.tsx';
+import { generatePassportSerial } from './data/editorialSpecs.ts';
+import { useReducedMotion } from './hooks/useReducedMotion.ts';
+import { useScrambleText } from './hooks/useScrambleText.ts';
+import { getInitialAudioPreference, sfx } from './utils/sfx.ts';
 
 type Tab = 'catalog' | 'drops' | 'wishlist' | 'orders' | 'vault';
 
@@ -61,6 +71,15 @@ function MediaImage({
   return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} />;
 }
 
+function ScrambleTitle({ text, reducedMotion }: { text: string; reducedMotion: boolean }) {
+  const [tick, setTick] = useState(0);
+  const scrambled = useScrambleText(text, tick, reducedMotion);
+
+  return (
+    <span onMouseEnter={() => setTick((t) => t + 1)}>{scrambled}</span>
+  );
+}
+
 function formatCountdown(targetIso: string, nowMs: number): string {
   const diff = Math.max(0, Date.parse(targetIso) - nowMs);
   const totalSec = Math.floor(diff / 1000);
@@ -71,8 +90,14 @@ function formatCountdown(targetIso: string, nowMs: number): string {
 }
 
 export function App() {
+  const reducedMotion = useReducedMotion();
+  const bagBtnRef = useRef<HTMLButtonElement>(null);
+
   const [tab, setTab] = useState<Tab>('catalog');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(() => getInitialAudioPreference());
+  const [cmdOpen, setCmdOpen] = useState(false);
+
   const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -95,6 +120,7 @@ export function App() {
       return [];
     }
   });
+  const [lastOrderReceipt, setLastOrderReceipt] = useState<OrderRecord | null>(null);
   const [vault, setVault] = useState<VaultStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -102,8 +128,11 @@ export function App() {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [sort, setSort] = useState('');
 
-  const [selectedProduct, setSelectedProduct] = useState<ProductDetail | null>(null);
-  const [selectedVariantId, setSelectedVariantId] = useState<string>('');
+  const [quickViewProduct, setQuickViewProduct] = useState<ProductDetail | null>(null);
+  const [quickViewRect, setQuickViewRect] = useState<DOMRect | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+
   const [bagOpen, setBagOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [showNewAddress, setShowNewAddress] = useState(false);
@@ -133,6 +162,15 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [flyGhost, setFlyGhost] = useState<{
+    src: string;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    opacity: number;
+  } | null>(null);
+
   const notify = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => {
@@ -144,6 +182,38 @@ export function App() {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Global Cmd+K / '/' shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT';
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        sfx.click(audioEnabled);
+        setCmdOpen((o) => !o);
+      } else if (e.key === '/' && !inInput && !quickViewProduct && !cmdOpen) {
+        e.preventDefault();
+        sfx.click(audioEnabled);
+        setCmdOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [audioEnabled, quickViewProduct, cmdOpen]);
+
+  const toggleAudio = () => {
+    setAudioEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem('dropzero_audio', next ? 'on' : 'off');
+      if (next) sfx.click(true);
+      return next;
+    });
+  };
 
   const refreshBag = useCallback(async () => {
     try {
@@ -278,12 +348,12 @@ export function App() {
     }
   }
 
-  async function openProduct(id: string) {
+  async function openProduct(id: string, cardEl?: Element | null) {
+    sfx.click(audioEnabled);
+    setQuickViewRect(cardEl ? cardEl.getBoundingClientRect() : null);
     try {
       const detail = await api.getProduct(id);
-      setSelectedProduct(detail);
-      const firstAvailable = detail.variants.find((v) => v.inStock) ?? detail.variants[0];
-      setSelectedVariantId(firstAvailable?.id ?? '');
+      setQuickViewProduct(detail);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to load product');
     }
@@ -291,13 +361,14 @@ export function App() {
 
   async function toggleWishlist(productId: string) {
     const isSaved = wishlist.some((p) => p.id === productId);
+    sfx.click(audioEnabled);
     try {
       if (isSaved) {
         await api.removeFromWishlist(productId);
         notify('Removed from wishlist');
       } else {
         await api.addToWishlist(productId);
-        notify('Saved to wishlist');
+        notify('Saved to Digital Passport Vault');
       }
       await refreshWishlist();
     } catch (err) {
@@ -305,15 +376,65 @@ export function App() {
     }
   }
 
-  async function handleAddToBag(variantId: string) {
+  function toggleCompare(productId: string) {
+    sfx.click(audioEnabled);
+    setCompareIds((prev) => {
+      if (prev.includes(productId)) {
+        return prev.filter((id) => id !== productId);
+      }
+      if (prev.length >= 3) {
+        notify('Compare up to 3 pieces at once');
+        return prev;
+      }
+      return [...prev, productId];
+    });
+  }
+
+  function triggerFlyToBag(originRect: DOMRect | null | undefined, imgSrc: string) {
+    if (reducedMotion || !originRect || !bagBtnRef.current) return;
+    const dest = bagBtnRef.current.getBoundingClientRect();
+    setFlyGhost({
+      src: imgSrc,
+      left: originRect.left,
+      top: originRect.top,
+      width: Math.min(120, originRect.width * 0.4),
+      height: Math.min(90, originRect.height * 0.4),
+      opacity: 0.95,
+    });
+
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setFlyGhost({
+          src: imgSrc,
+          left: dest.left + dest.width / 2 - 14,
+          top: dest.top + dest.height / 2 - 14,
+          width: 28,
+          height: 28,
+          opacity: 0.15,
+        });
+      });
+    });
+
+    window.setTimeout(() => setFlyGhost(null), 540);
+  }
+
+  async function handleAddToBag(
+    variantId: string,
+    originRect?: DOMRect | null,
+    imgSrc?: string,
+  ) {
     setBusy(true);
     try {
       await api.addToBag(variantId, 1);
+      sfx.confirm(audioEnabled);
+      triggerFlyToBag(originRect, imgSrc || quickViewProduct?.images[0] || '');
       await refreshBag();
-      setSelectedProduct(null);
+      setQuickViewProduct(null);
+      setLastOrderReceipt(null);
       setBagOpen(true);
       notify('Added to bag');
     } catch (err) {
+      sfx.thud(audioEnabled);
       notify(err instanceof Error ? err.message : 'Could not add item');
     } finally {
       setBusy(false);
@@ -321,6 +442,7 @@ export function App() {
   }
 
   async function handleUpdateBagQty(variantId: string, nextQty: number) {
+    sfx.click(audioEnabled);
     setBusy(true);
     try {
       const updated =
@@ -337,6 +459,7 @@ export function App() {
 
   async function handleApplyCoupon() {
     if (!bag || bag.items.length === 0) return;
+    sfx.click(audioEnabled);
     setBusy(true);
     try {
       const quoted = await api.quoteBag({
@@ -347,9 +470,11 @@ export function App() {
       setBag((prev) => (prev ? { ...prev, ...quoted, items: prev.items } : quoted));
       if (quoted.appliedCoupon) {
         setAppliedCoupon(quoted.appliedCoupon);
-        notify(`Promo ${quoted.appliedCoupon} applied`);
+        sfx.confirm(audioEnabled);
+        notify(`Promo ${quoted.appliedCoupon} stamped`);
       } else {
         setAppliedCoupon('');
+        sfx.thud(audioEnabled);
         notify('Invalid code — try DROPZERO10 or NOIR20');
       }
     } catch (err) {
@@ -363,6 +488,7 @@ export function App() {
     setBusy(true);
     try {
       const created = await api.createAddress({ ...newAddr, isDefault: true });
+      sfx.confirm(audioEnabled);
       await refreshAddresses();
       setSelectedAddressId(created.id);
       setShowNewAddress(false);
@@ -376,6 +502,7 @@ export function App() {
       });
       notify('Shipping address saved');
     } catch (err) {
+      sfx.thud(audioEnabled);
       notify(err instanceof Error ? err.message : 'Invalid address fields');
     } finally {
       setBusy(false);
@@ -386,9 +513,11 @@ export function App() {
     setBusy(true);
     try {
       await api.requestOtp(phone);
+      sfx.confirm(audioEnabled);
       setOtpRequested(true);
       notify('Demo OTP sent: 123456');
     } catch (err) {
+      sfx.thud(audioEnabled);
       notify(err instanceof Error ? err.message : 'OTP request failed');
     } finally {
       setBusy(false);
@@ -399,6 +528,7 @@ export function App() {
     setBusy(true);
     try {
       const res = await api.verifyOtp(phone, otpCode);
+      sfx.confirm(audioEnabled);
       localStorage.setItem('dropzero_token', res.accessToken);
       localStorage.setItem('dropzero_user', JSON.stringify(res.user));
       setUser(res.user);
@@ -406,6 +536,7 @@ export function App() {
       setOtpRequested(false);
       notify(`Signed in as ${res.user.phone}`);
     } catch (err) {
+      sfx.thud(audioEnabled);
       notify(err instanceof Error ? err.message : 'Invalid OTP');
     } finally {
       setBusy(false);
@@ -423,18 +554,19 @@ export function App() {
         paymentMethod,
         couponCode: appliedCoupon || undefined,
       });
+      sfx.confirm(audioEnabled);
       setOrders((prev) => {
         const next = [order, ...prev.filter((o) => o.id !== order.id)];
         localStorage.setItem('dropzero_orders', JSON.stringify(next));
         return next;
       });
+      setLastOrderReceipt(order);
       setAppliedCoupon('');
       setCouponInput('');
       await Promise.all([refreshBag(), refreshOrders(), refreshVault()]);
-      setBagOpen(false);
-      setTab('orders');
-      notify(`Order #${order.id.slice(0, 8).toUpperCase()} placed (${order.status})`);
+      notify(`Demo order #${order.id.slice(0, 8).toUpperCase()} stamped`);
     } catch (err) {
+      sfx.thud(audioEnabled);
       notify(err instanceof Error ? err.message : 'Order creation failed');
     } finally {
       setBusy(false);
@@ -443,63 +575,102 @@ export function App() {
 
   const bagCount = bag?.items.reduce((acc, item) => acc + item.quantity, 0) ?? 0;
   const allDropsList = [...drops.active, ...drops.upcoming, ...drops.ended];
+  const compareProducts = products.filter((p) => compareIds.includes(p.id));
 
   return (
     <div className="shell">
+      <div className="ticker-bar mono" aria-hidden="true">
+        <div className="ticker-track">
+          <span>DROPZERO // SWISS-EDITORIAL ARCHIVE</span>
+          <span>SANDBOX DEMO MODE — SIMULATED STOCK &amp; TEST ORDERS</span>
+          <span>PROMO CODES: DROPZERO10 (10% OFF) · NOIR20 (20% OFF)</span>
+          <span>PRESS ⌘K OR / TO SEARCH CATALOG &amp; DROPS</span>
+          <span>DEMO OTP: 123456</span>
+        </div>
+      </div>
+
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand" onClick={() => setTab('catalog')}>
+          <div
+            className="brand"
+            onClick={() => {
+              sfx.click(audioEnabled);
+              setTab('catalog');
+            }}
+          >
             <span className="brand-mark">0</span>
             <span>DROPZERO</span>
           </div>
 
           <nav className="nav-links" aria-label="Primary navigation">
-            <button
-              className={`nav-btn ${tab === 'catalog' ? 'active' : ''}`}
-              onClick={() => setTab('catalog')}
-            >
-              Catalog
-            </button>
-            <button
-              className={`nav-btn ${tab === 'drops' ? 'active' : ''}`}
-              onClick={() => setTab('drops')}
-            >
-              Drops ({drops.active.length})
-            </button>
-            <button
-              className={`nav-btn ${tab === 'wishlist' ? 'active' : ''}`}
-              onClick={() => setTab('wishlist')}
-            >
-              Wishlist ({wishlist.length})
-            </button>
-            <button
-              className={`nav-btn ${tab === 'orders' ? 'active' : ''}`}
-              onClick={() => setTab('orders')}
-            >
-              Orders ({orders.length})
-            </button>
-            <button
-              className={`nav-btn ${tab === 'vault' ? 'active' : ''}`}
-              onClick={() => setTab('vault')}
-            >
-              Vault
-            </button>
+            {(['catalog', 'drops', 'wishlist', 'orders', 'vault'] as Tab[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={`nav-btn ${tab === t ? 'active' : ''}`}
+                onClick={() => {
+                  sfx.click(audioEnabled);
+                  setTab(t);
+                }}
+              >
+                {t === 'catalog' && 'Catalog'}
+                {t === 'drops' && `Drops (${drops.active.length})`}
+                {t === 'wishlist' && `Wishlist (${wishlist.length})`}
+                {t === 'orders' && `Orders (${orders.length})`}
+                {t === 'vault' && 'Vault'}
+              </button>
+            ))}
             <a className="nav-btn" href="/docs">
               API Docs
             </a>
           </nav>
 
           <div className="actions">
+            <button
+              type="button"
+              className="btn mono"
+              aria-label="Open command search"
+              onClick={() => {
+                sfx.click(audioEnabled);
+                setCmdOpen(true);
+              }}
+            >
+              ⌘K Search
+            </button>
+            <button
+              type="button"
+              className="btn mono"
+              aria-pressed={audioEnabled}
+              onClick={toggleAudio}
+            >
+              AUDIO: {audioEnabled ? 'ON' : 'OFF'}
+            </button>
             <span className="pill mono" title="Backend health status">
               <span className={`dot ${apiHealthy === false ? 'offline' : ''}`} />
               {apiHealthy === null ? 'SYNC' : apiHealthy ? 'API LIVE' : 'OFFLINE'}
             </span>
-            <button className="btn" onClick={() => setAuthOpen(true)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                sfx.click(audioEnabled);
+                setAuthOpen(true);
+              }}
+            >
               {user ? user.phone.slice(-4) : 'Sign In'}
             </button>
-            <button className="btn btn-primary" onClick={() => setBagOpen(true)}>
+            <MagneticButton
+              ref={bagBtnRef}
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                sfx.click(audioEnabled);
+                setLastOrderReceipt(null);
+                setBagOpen(true);
+              }}
+            >
               Bag ({bagCount})
-            </button>
+            </MagneticButton>
           </div>
         </div>
       </header>
@@ -508,20 +679,38 @@ export function App() {
         {tab === 'catalog' && (
           <>
             <section className="hero">
-              <div>
-                <div className="hero-eyebrow mono">NOIR LUXURY // LIMITED RELEASE PLATFORM</div>
-                <h1>Minimalist drops. Engineered precision.</h1>
-                <p>
-                  Curated horology, heavyweight apparel, technical footwear, and carry essentials.
-                  Browse categories, save to your wishlist, apply promo codes, and simulate UPI or
-                  COD checkout.
-                </p>
+              <div className="hero-left">
+                <div>
+                  <div className="hero-eyebrow mono">
+                    NOIR LUXURY // SWISS EDITORIAL ARCHIVE // SANDBOX DEMO
+                  </div>
+                  <h1>Limited drops. Engineered precision.</h1>
+                  <p>
+                    Architectural black-and-white storefront wired to Fastify APIs. Inspect 360°
+                    frames and technical hotspots, compare specs side-by-side, hold to reserve
+                    drops, and generate serialized Digital Product Passports.
+                  </p>
+                </div>
                 <div className="hero-actions">
-                  <button className="btn btn-primary" onClick={() => setTab('drops')}>
+                  <MagneticButton
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      sfx.click(audioEnabled);
+                      setTab('drops');
+                    }}
+                  >
                     Explore Live Drops
-                  </button>
-                  <button className="btn" onClick={() => setTab('vault')}>
-                    Open Vault ({vault ? `${vault.gemsBalance} Gems` : 'Rewards'})
+                  </MagneticButton>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      sfx.click(audioEnabled);
+                      setTab('vault');
+                    }}
+                  >
+                    Vault ({vault ? `${vault.gemsBalance} Gems` : 'Rewards'})
                   </button>
                   <a className="btn" href="/docs">
                     OpenAPI Docs
@@ -530,34 +719,43 @@ export function App() {
               </div>
 
               {drops.active[0] && (
-                <div className="drop-card">
-                  <div className="row" style={{ marginBottom: 10 }}>
-                    <span className="badge">LIVE NOW</span>
-                    <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
-                      ENDS IN {formatCountdown(drops.active[0].endsAt, nowMs)}
-                    </span>
+                <div className="hero-right">
+                  <div>
+                    <div className="row" style={{ marginBottom: 10 }}>
+                      <span className="badge">LIVE NOW</span>
+                      <span className="mono" style={{ fontSize: 10, color: '#666666' }}>
+                        LIVE TELEMETRY
+                      </span>
+                    </div>
+                    <div className="hero-clock mono">
+                      {formatCountdown(drops.active[0].endsAt, nowMs)}
+                    </div>
+                    <h2 style={{ margin: '0 0 8px', fontSize: 17 }}>{drops.active[0].title}</h2>
+                    <p style={{ margin: '0 0 16px', fontSize: 12, color: '#666666' }}>
+                      {selectedDropDetail
+                        ? `${selectedDropDetail.items.length} limited allocation pieces available`
+                        : 'Limited release capsule'}
+                    </p>
                   </div>
-                  <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{drops.active[0].title}</h2>
-                  <p style={{ margin: '0 0 14px', fontSize: 12, color: '#666666' }}>
-                    {selectedDropDetail
-                      ? `${selectedDropDetail.items.length} limited allocation pieces available`
-                      : 'Limited release capsule'}
-                  </p>
-                  <div className="row">
+                  <div className="row" style={{ gap: 8 }}>
                     <button
-                      className="btn btn-primary"
-                      style={{ flex: 1 }}
-                      onClick={() => setTab('drops')}
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        sfx.click(audioEnabled);
+                        setTab('drops');
+                      }}
                     >
                       Enter Drop
                     </button>
-                    <button
-                      className="btn"
+                    <HoldToCopButton
+                      label="Hold to Cop"
+                      doneLabel="Access Reserved ✓"
+                      completed={Boolean(drops.active[0].notified)}
                       disabled={busy}
-                      onClick={() => handleNotifyDrop(drops.active[0].id)}
-                    >
-                      {drops.active[0].notified ? 'Reserved' : 'Reserve Access'}
-                    </button>
+                      audioEnabled={audioEnabled}
+                      onConfirm={() => handleNotifyDrop(drops.active[0].id)}
+                    />
                   </div>
                 </div>
               )}
@@ -567,7 +765,14 @@ export function App() {
               <div className="section-header">
                 <h2 className="section-title">Shop by Category</h2>
                 {selectedCategory && (
-                  <button className="btn" onClick={() => setSelectedCategory('')}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      sfx.click(audioEnabled);
+                      setSelectedCategory('');
+                    }}
+                  >
                     Clear Filter
                   </button>
                 )}
@@ -581,7 +786,10 @@ export function App() {
                       key={cat.id}
                       type="button"
                       className={`cat-card ${isActive ? 'active' : ''}`}
-                      onClick={() => setSelectedCategory(isActive ? '' : cat.id)}
+                      onClick={() => {
+                        sfx.click(audioEnabled);
+                        setSelectedCategory(isActive ? '' : cat.id);
+                      }}
                     >
                       <div className="cat-media">
                         <MediaImage
@@ -593,8 +801,10 @@ export function App() {
                       </div>
                       <div className="cat-body">
                         <div className="row">
-                          <strong style={{ fontSize: 14 }}>{cat.name}</strong>
-                          <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                          <strong style={{ fontSize: 13, textTransform: 'uppercase' }}>
+                            {cat.name}
+                          </strong>
+                          <span className="mono" style={{ fontSize: 10, color: '#666666' }}>
                             {cat.itemCount} ITEMS
                           </span>
                         </div>
@@ -618,7 +828,7 @@ export function App() {
                   <input
                     className="input"
                     type="search"
-                    placeholder="Search brand or piece..."
+                    placeholder="Filter brand or piece..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
@@ -657,20 +867,45 @@ export function App() {
                   No pieces matched your filter.
                 </p>
               ) : (
-                <div className="grid">
-                  {products.map((product) => {
+                <div className="editorial-grid">
+                  {products.map((product, index) => {
                     const saved = wishlist.some((w) => w.id === product.id);
+                    const compared = compareIds.includes(product.id);
+                    const isFeatured = index === 0 && products.length >= 4;
                     return (
-                      <article key={product.id} className="card">
-                        <div className="card-media">
-                          <button
-                            type="button"
-                            className={`icon-btn card-wishlist ${saved ? 'active' : ''}`}
-                            aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'}
-                            onClick={() => toggleWishlist(product.id)}
-                          >
-                            {saved ? '♥' : '♡'}
-                          </button>
+                      <article
+                        key={product.id}
+                        className={`card ${isFeatured ? 'featured-span' : ''}`}
+                      >
+                        <div
+                          className="card-media"
+                          onClick={(e) => openProduct(product.id, e.currentTarget)}
+                        >
+                          <div className="card-top-actions">
+                            <button
+                              type="button"
+                              className={`icon-btn ${compared ? 'active' : ''}`}
+                              title="Compare side-by-side"
+                              aria-label={`Compare ${product.title}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleCompare(product.id);
+                              }}
+                            >
+                              ⇄
+                            </button>
+                            <button
+                              type="button"
+                              className={`icon-btn ${saved ? 'active' : ''}`}
+                              aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleWishlist(product.id);
+                              }}
+                            >
+                              {saved ? '♥' : '♡'}
+                            </button>
+                          </div>
                           <MediaImage
                             src={product.images[0]}
                             alt={product.title}
@@ -685,7 +920,9 @@ export function App() {
                               {product.categoryName}
                             </span>
                           </div>
-                          <h3 className="card-title">{product.title}</h3>
+                          <h3 className="card-title">
+                            <ScrambleTitle text={product.title} reducedMotion={reducedMotion} />
+                          </h3>
                           <div className="card-footer">
                             <span className="price mono">
                               {formatInr(product.startingPricePaise)}
@@ -693,8 +930,14 @@ export function App() {
                                 <span className="strike">{formatInr(product.mrpPaise)}</span>
                               )}
                             </span>
-                            <button className="btn" onClick={() => openProduct(product.id)}>
-                              Select Size
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={(e) =>
+                                openProduct(product.id, e.currentTarget.closest('.card'))
+                              }
+                            >
+                              Inspect / Size
                             </button>
                           </div>
                         </div>
@@ -710,7 +953,7 @@ export function App() {
         {tab === 'drops' && (
           <section>
             <div className="section-header">
-              <h2 className="section-title">Live & Upcoming Drops</h2>
+              <h2 className="section-title">Live &amp; Upcoming Drops</h2>
             </div>
 
             <div className="cat-grid" style={{ marginBottom: 24 }}>
@@ -724,17 +967,20 @@ export function App() {
                       : 'ENDED';
                 const timerText =
                   drop.status === 'LIVE'
-                    ? `Ends in ${formatCountdown(drop.endsAt, nowMs)}`
+                    ? `Ends ${formatCountdown(drop.endsAt, nowMs)}`
                     : drop.status === 'UPCOMING'
-                      ? `Starts in ${formatCountdown(drop.startsAt, nowMs)}`
+                      ? `Starts ${formatCountdown(drop.startsAt, nowMs)}`
                       : 'Closed';
 
                 return (
                   <div
                     key={drop.id}
                     className={`cat-card ${isSelected ? 'active' : ''}`}
-                    style={{ padding: 16, cursor: 'pointer' }}
-                    onClick={() => selectDrop(drop.id)}
+                    style={{ padding: 16 }}
+                    onClick={() => {
+                      sfx.click(audioEnabled);
+                      selectDrop(drop.id);
+                    }}
                   >
                     <div className="row" style={{ marginBottom: 10 }}>
                       <span className={`badge ${drop.status === 'ENDED' ? 'muted' : ''}`}>
@@ -744,23 +990,18 @@ export function App() {
                         {timerText}
                       </span>
                     </div>
-                    <strong style={{ fontSize: 15, marginBottom: 10 }}>{drop.title}</strong>
+                    <strong style={{ fontSize: 14, marginBottom: 12 }}>{drop.title}</strong>
                     {drop.status !== 'ENDED' && (
-                      <button
-                        type="button"
-                        className={`btn ${drop.notified ? '' : 'btn-primary'}`}
-                        disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleNotifyDrop(drop.id);
-                        }}
-                      >
-                        {drop.notified
-                          ? 'Access Reserved ✓'
-                          : drop.status === 'LIVE'
-                            ? 'Reserve Priority Access'
-                            : 'Notify Me'}
-                      </button>
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <HoldToCopButton
+                          label={drop.status === 'LIVE' ? 'Hold 1.5s to Reserve' : 'Hold 1.5s Notify'}
+                          doneLabel="Access Reserved ✓"
+                          completed={Boolean(drop.notified)}
+                          disabled={busy}
+                          audioEnabled={audioEnabled}
+                          onConfirm={() => handleNotifyDrop(drop.id)}
+                        />
+                      </div>
                     )}
                   </div>
                 );
@@ -777,20 +1018,24 @@ export function App() {
                     <h3 style={{ margin: '8px 0 0', fontSize: 20 }}>{selectedDropDetail.title}</h3>
                   </div>
                   {selectedDropDetail.status !== 'ENDED' && (
-                    <button
-                      className="btn btn-primary"
+                    <HoldToCopButton
+                      label="Hold to Cop Access"
+                      doneLabel="Drop Alert Active ✓"
+                      completed={Boolean(selectedDropDetail.notified)}
                       disabled={busy}
-                      onClick={() => handleNotifyDrop(selectedDropDetail.id)}
-                    >
-                      {selectedDropDetail.notified ? 'Drop Alert Active ✓' : 'Reserve Drop Access'}
-                    </button>
+                      audioEnabled={audioEnabled}
+                      onConfirm={() => handleNotifyDrop(selectedDropDetail.id)}
+                    />
                   )}
                 </div>
 
-                <div className="grid">
+                <div className="editorial-grid">
                   {selectedDropDetail.items.map((item) => (
                     <div key={item.variant.id} className="card">
-                      <div className="card-media">
+                      <div
+                        className="card-media"
+                        onClick={(e) => openProduct(item.product.id, e.currentTarget)}
+                      >
                         <MediaImage
                           src={item.product.images[0]}
                           alt={item.product.title}
@@ -801,7 +1046,7 @@ export function App() {
                       <div className="card-body">
                         <div className="row">
                           <span className="card-brand mono">{item.product.brand}</span>
-                          <span className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                          <span className="mono" style={{ fontSize: 10, color: '#666666' }}>
                             {item.remaining}/{item.allocation} LEFT
                           </span>
                         </div>
@@ -810,18 +1055,25 @@ export function App() {
                           Size {item.variant.size} · {formatInr(item.variant.pricePaise)}
                         </p>
                         <div className="card-footer">
-                          <button
+                          <MagneticButton
+                            type="button"
                             className="btn btn-primary"
                             style={{ width: '100%' }}
                             disabled={
                               busy || !item.variant.inStock || selectedDropDetail.status === 'ENDED'
                             }
-                            onClick={() => handleAddToBag(item.variant.id)}
+                            onClick={(e) =>
+                              handleAddToBag(
+                                item.variant.id,
+                                e.currentTarget.closest('.card')?.getBoundingClientRect(),
+                                item.product.images[0],
+                              )
+                            }
                           >
                             {selectedDropDetail.status === 'ENDED'
                               ? 'Drop Ended'
                               : 'Simulate Purchase'}
-                          </button>
+                          </MagneticButton>
                         </div>
                       </div>
                     </div>
@@ -835,48 +1087,43 @@ export function App() {
         {tab === 'wishlist' && (
           <section>
             <div className="section-header">
-              <h2 className="section-title">Saved Wishlist ({wishlist.length})</h2>
-              <button className="btn" onClick={() => setTab('catalog')}>
+              <h2 className="section-title">
+                Personal Collection Passports ({wishlist.length})
+              </h2>
+              <button type="button" className="btn" onClick={() => setTab('catalog')}>
                 Browse Catalog
               </button>
             </div>
             {wishlist.length === 0 ? (
               <div className="drop-card">
                 <p style={{ margin: '0 0 12px', color: '#666666' }}>
-                  No saved pieces yet. Tap the heart icon on any product card to save it here.
+                  No saved pieces yet. Tap the heart icon on any product card to mint a serialized
+                  Digital Product Passport here.
                 </p>
-                <button className="btn btn-primary" onClick={() => setTab('catalog')}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setTab('catalog')}
+                >
                   Explore Pieces
                 </button>
               </div>
             ) : (
-              <div className="grid">
+              <div className="editorial-grid">
                 {wishlist.map((product) => (
-                  <article key={product.id} className="card">
-                    <div className="card-media">
-                      <MediaImage
-                        src={product.images[0]}
-                        alt={product.title}
-                        fallbackLabel={product.brand}
-                        fallbackSub={product.slug.toUpperCase()}
-                      />
-                    </div>
-                    <div className="card-body">
-                      <span className="card-brand mono">{product.brand}</span>
-                      <h3 className="card-title">{product.title}</h3>
-                      <div className="card-footer">
-                        <span className="price mono">{formatInr(product.startingPricePaise)}</span>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button className="btn" onClick={() => toggleWishlist(product.id)}>
-                            Remove
-                          </button>
-                          <button className="btn btn-primary" onClick={() => openProduct(product.id)}>
-                            Buy
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </article>
+                  <DigitalPassportCard
+                    key={product.id}
+                    id={product.id}
+                    brand={product.brand}
+                    title={product.title}
+                    slug={product.slug}
+                    priceFormatted={formatInr(product.startingPricePaise)}
+                    badgeText="SAVED PASSPORT"
+                    secondaryLabel="Remove"
+                    onSecondary={() => toggleWishlist(product.id)}
+                    actionLabel="Inspect / Buy"
+                    onAction={() => openProduct(product.id)}
+                  />
                 ))}
               </div>
             )}
@@ -886,44 +1133,54 @@ export function App() {
         {tab === 'orders' && (
           <section>
             <div className="section-header">
-              <h2 className="section-title">Orders ({orders.length})</h2>
-              <button className="btn" onClick={() => refreshOrders()}>
+              <h2 className="section-title">Demo Order Passports ({orders.length})</h2>
+              <button type="button" className="btn" onClick={() => refreshOrders()}>
                 Refresh
               </button>
             </div>
             {orders.length === 0 ? (
               <div className="drop-card">
                 <p style={{ margin: '0 0 12px', color: '#666666' }}>
-                  No simulated orders yet. Add an item from the catalog to test checkout.
+                  No simulated orders yet. Add an item from the catalog to generate a thermal
+                  receipt &amp; Digital Order Passport.
                 </p>
-                <button className="btn btn-primary" onClick={() => setTab('catalog')}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setTab('catalog')}
+                >
                   Browse Catalog
                 </button>
               </div>
             ) : (
               <div style={{ display: 'grid', gap: 14 }}>
-                {orders.map((order) => (
-                  <div key={order.id} className="drop-card">
-                    <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
-                      <span className="mono" style={{ fontSize: 13 }}>
-                        ORDER #{order.id.slice(0, 8).toUpperCase()}
-                      </span>
-                      <span className="badge">{order.status}</span>
-                    </div>
-                    <p className="mono" style={{ margin: '0 0 10px', fontSize: 12, color: '#666666' }}>
-                      {order.paymentMethod} · {order.deliveryOption} · Total{' '}
-                      {formatInr(order.totalPaise)}
-                    </p>
-                    {order.items.map((item) => (
-                      <div key={item.variantId} className="row" style={{ fontSize: 13 }}>
-                        <span>
-                          {item.productName} ({item.size}) × {item.quantity}
+                {orders.map((order) => {
+                  const serial = generatePassportSerial(order.id);
+                  return (
+                    <div key={order.id} className="drop-card">
+                      <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+                        <span className="mono" style={{ fontSize: 13, fontWeight: 700 }}>
+                          {serial} · ORDER #{order.id.slice(0, 8).toUpperCase()}
                         </span>
-                        <span className="mono">{formatInr(item.pricePaise * item.quantity)}</span>
+                        <span className="badge">{order.status} · SANDBOX</span>
                       </div>
-                    ))}
-                  </div>
-                ))}
+                      <p className="mono" style={{ margin: '0 0 10px', fontSize: 12, color: '#666666' }}>
+                        {order.paymentMethod} · {order.deliveryOption} · Total{' '}
+                        {formatInr(order.totalPaise)}
+                      </p>
+                      {order.items.map((item) => (
+                        <div key={item.variantId} className="row" style={{ fontSize: 13 }}>
+                          <span>
+                            {item.productName} ({item.size}) × {item.quantity}
+                          </span>
+                          <span className="mono">{formatInr(item.pricePaise * item.quantity)}</span>
+                        </div>
+                      ))}
+                      <div className="divider" />
+                      <SvgBarcode code={serial} />
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -932,8 +1189,8 @@ export function App() {
         {tab === 'vault' && (
           <section>
             <div className="section-header">
-              <h2 className="section-title">DropZero Rewards Vault</h2>
-              <button className="btn" onClick={() => refreshVault()}>
+              <h2 className="section-title">DropZero Rewards Vault &amp; Passports</h2>
+              <button type="button" className="btn" onClick={() => refreshVault()}>
                 Sync Vault
               </button>
             </div>
@@ -958,21 +1215,44 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="grid">
+                <div className="cat-grid" style={{ marginBottom: 24 }}>
                   {vault.perks.map((perk) => (
-                    <div key={perk.id} className="drop-card">
+                    <div key={perk.id} className="cat-card" style={{ padding: 18 }}>
                       <div className="row" style={{ marginBottom: 8 }}>
                         <span className={`badge ${perk.unlocked ? '' : 'muted'}`}>
                           {perk.unlocked ? 'UNLOCKED' : 'LOCKED'}
                         </span>
                       </div>
-                      <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{perk.title}</h3>
-                      <p style={{ margin: 0, fontSize: 13, color: '#666666', lineHeight: 1.5 }}>
+                      <h3 style={{ margin: '0 0 6px', fontSize: 15 }}>{perk.title}</h3>
+                      <p style={{ margin: 0, fontSize: 12, color: '#666666', lineHeight: 1.5 }}>
                         {perk.description}
                       </p>
                     </div>
                   ))}
                 </div>
+
+                {orders.length > 0 && (
+                  <>
+                    <div className="section-header">
+                      <h3 className="section-title">Claimed Order Passports</h3>
+                    </div>
+                    <div className="editorial-grid">
+                      {orders.flatMap((o) =>
+                        o.items.map((item) => (
+                          <DigitalPassportCard
+                            key={`${o.id}-${item.variantId}`}
+                            id={o.id}
+                            brand="DROPZERO VAULT"
+                            title={`${item.productName} (${item.size})`}
+                            slug={item.productName.toLowerCase().replace(/\s+/g, '-')}
+                            priceFormatted={formatInr(item.pricePaise)}
+                            badgeText="CLAIMED DEMO"
+                          />
+                        )),
+                      )}
+                    </div>
+                  </>
+                )}
               </>
             ) : (
               <p className="mono" style={{ color: '#666666' }}>
@@ -985,7 +1265,9 @@ export function App() {
 
       <footer className="footer">
         <div className="footer-inner">
-          <span className="mono">DROPZERO // NOIR LUXURY</span>
+          <span className="mono">
+            DROPZERO // SWISS-EDITORIAL ARCHIVE · SANDBOX DEMO (NO REAL PAYMENTS)
+          </span>
           <div style={{ display: 'flex', gap: 16 }}>
             <a href="/docs">API Documentation</a>
             <a href="/openapi.yaml">OpenAPI YAML</a>
@@ -994,88 +1276,178 @@ export function App() {
         </div>
       </footer>
 
-      {selectedProduct && (
-        <div className="modal-backdrop" onClick={() => setSelectedProduct(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="row" style={{ marginBottom: 12 }}>
-              <span className="card-brand mono">{selectedProduct.brand}</span>
-              <button className="btn" onClick={() => setSelectedProduct(null)}>
-                Close
-              </button>
-            </div>
-            <h2 style={{ margin: '0 0 8px' }}>{selectedProduct.title}</h2>
-            <p style={{ margin: '0 0 16px', color: '#666666', fontSize: 14, lineHeight: 1.5 }}>
-              {selectedProduct.description}
-            </p>
-            <div className="mono" style={{ fontSize: 11, color: '#666666' }}>
-              SELECT VARIANT
-            </div>
-            <div className="variants">
-              {selectedProduct.variants.map((variant) => (
-                <button
-                  key={variant.id}
-                  disabled={!variant.inStock}
-                  className={`variant-chip ${selectedVariantId === variant.id ? 'selected' : ''}`}
-                  onClick={() => setSelectedVariantId(variant.id)}
-                >
-                  {variant.size} · {formatInr(variant.pricePaise)}
-                  {!variant.inStock ? ' (Sold Out)' : ''}
-                </button>
-              ))}
-            </div>
-            {(() => {
-              const chosen = selectedProduct.variants.find((v) => v.id === selectedVariantId);
-              if (!chosen) return null;
-              return (
-                <>
-                  <div className="row" style={{ margin: '16px 0' }}>
-                    <span className="mono" style={{ fontSize: 12, color: '#666666' }}>
-                      SKU: {chosen.sku}
-                    </span>
-                    <span className="price mono">
-                      {formatInr(chosen.pricePaise)}
-                      <span className="strike">{formatInr(chosen.mrpPaise)}</span>
-                    </span>
-                  </div>
-                  <button
-                    className="btn btn-primary"
-                    style={{ width: '100%' }}
-                    disabled={busy || !chosen.inStock}
-                    onClick={() => handleAddToBag(chosen.id)}
-                  >
-                    Simulate Purchase — Add to Bag
-                  </button>
-                </>
-              );
-            })()}
-          </div>
+      {compareIds.length > 0 && (
+        <div className="compare-bar mono">
+          <span>COMPARE QUEUE ({compareIds.length}/3)</span>
+          {compareIds.length >= 2 && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                sfx.click(audioEnabled);
+                setCompareOpen(true);
+              }}
+            >
+              Open Matrix
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              sfx.click(audioEnabled);
+              setCompareIds([]);
+            }}
+          >
+            Clear
+          </button>
         </div>
       )}
+
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        products={products}
+        categories={categories}
+        drops={allDropsList}
+        onSelectProduct={(p) => openProduct(p.id)}
+        onSelectCategory={(catId) => {
+          setTab('catalog');
+          setSelectedCategory(catId);
+        }}
+        onSelectDrop={(dropId) => {
+          setTab('drops');
+          void selectDrop(dropId);
+        }}
+      />
+
+      <ProductQuickView
+        product={quickViewProduct}
+        sourceRect={quickViewRect}
+        allProducts={products}
+        audioEnabled={audioEnabled}
+        busy={busy}
+        isWishlisted={
+          quickViewProduct ? wishlist.some((w) => w.id === quickViewProduct.id) : false
+        }
+        onClose={() => setQuickViewProduct(null)}
+        onNavigateProduct={(id) => void openProduct(id)}
+        onToggleWishlist={(id) => void toggleWishlist(id)}
+        onAddToBag={(variantId, rect) => void handleAddToBag(variantId, rect)}
+      />
+
+      <CompareModal
+        open={compareOpen}
+        products={compareProducts}
+        onClose={() => setCompareOpen(false)}
+        onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
+        onInspect={(id) => void openProduct(id)}
+      />
 
       {bagOpen && (
         <div className="drawer-backdrop" onClick={() => setBagOpen(false)}>
           <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="row" style={{ marginBottom: 16 }}>
-              <h2 style={{ margin: 0, fontSize: 16, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-                Your Bag ({bagCount})
+            <div className="row" style={{ marginBottom: 14 }}>
+              <h2
+                className="mono"
+                style={{ margin: 0, fontSize: 14, letterSpacing: '0.12em', textTransform: 'uppercase' }}
+              >
+                {lastOrderReceipt ? 'DEMO ORDER RECEIPT' : `THERMAL BAG (${bagCount})`}
               </h2>
-              <button className="btn" onClick={() => setBagOpen(false)}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  sfx.click(audioEnabled);
+                  setBagOpen(false);
+                }}
+              >
                 Close
               </button>
             </div>
 
-            {!bag || bag.items.length === 0 ? (
-              <p style={{ color: '#666666', fontSize: 14 }}>Your bag is empty.</p>
+            {lastOrderReceipt ? (
+              <div className="receipt-box">
+                <div className="receipt-header">
+                  <div className="mono" style={{ fontWeight: 700, fontSize: 15 }}>
+                    DROPZERO // BOUTIQUE RECEIPT
+                  </div>
+                  <div className="mono" style={{ fontSize: 11, color: '#666666', marginTop: 4 }}>
+                    SANDBOX DEMO ORDER · NOT A FINANCIAL TRANSACTION
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gap: 6, fontSize: 12 }} className="mono">
+                  <div className="row">
+                    <span>ORDER ID</span>
+                    <span>#{lastOrderReceipt.id.slice(0, 8).toUpperCase()}</span>
+                  </div>
+                  <div className="row">
+                    <span>PASSPORT</span>
+                    <span>{generatePassportSerial(lastOrderReceipt.id)}</span>
+                  </div>
+                  <div className="row">
+                    <span>STATUS</span>
+                    <span>{lastOrderReceipt.status}</span>
+                  </div>
+                  <div className="divider" />
+                  {lastOrderReceipt.items.map((item) => (
+                    <div key={item.variantId} className="row">
+                      <span>
+                        {item.productName} ({item.size}) ×{item.quantity}
+                      </span>
+                      <span>{formatInr(item.pricePaise * item.quantity)}</span>
+                    </div>
+                  ))}
+                  <div className="divider" />
+                  <div className="row" style={{ fontWeight: 700, fontSize: 14 }}>
+                    <span>TOTAL PAID (DEMO)</span>
+                    <span>{formatInr(lastOrderReceipt.totalPaise)}</span>
+                  </div>
+                </div>
+                <div style={{ marginTop: 14, textAlign: 'center' }}>
+                  <SvgBarcode code={generatePassportSerial(lastOrderReceipt.id)} />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%', marginTop: 14 }}
+                  onClick={() => {
+                    setBagOpen(false);
+                    setTab('orders');
+                  }}
+                >
+                  View in Orders &amp; Vault
+                </button>
+              </div>
+            ) : !bag || bag.items.length === 0 ? (
+              <p style={{ color: '#666666', fontSize: 13 }}>Your thermal bag is empty.</p>
             ) : (
-              <>
-                <div style={{ display: 'grid', gap: 12 }}>
+              <div className="receipt-box">
+                <div className="receipt-header">
+                  <div className="mono" style={{ fontWeight: 700, fontSize: 13 }}>
+                    DROPZERO // SANDBOX CHECKOUT
+                  </div>
+                  <div className="mono" style={{ fontSize: 10, color: '#666666', marginTop: 3 }}>
+                    DEMO MODE · SIMULATED STOCK &amp; OTP 123456
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gap: 10 }}>
                   {bag.items.map((item) => (
-                    <div key={item.variantId} className="drop-card" style={{ padding: 14 }}>
+                    <div
+                      key={item.variantId}
+                      style={{
+                        borderBottom: '1px dashed #d4d4d4',
+                        paddingBottom: 10,
+                      }}
+                    >
                       <div className="row">
-                        <strong>{item.productTitle || item.variantId}</strong>
-                        <span className="mono">{formatInr(item.totalPricePaise)}</span>
+                        <strong style={{ fontSize: 13 }}>{item.productTitle || item.variantId}</strong>
+                        <span className="mono" style={{ fontSize: 12 }}>
+                          {formatInr(item.totalPricePaise)}
+                        </span>
                       </div>
-                      <div className="mono" style={{ fontSize: 11, color: '#666666', margin: '4px 0 10px' }}>
+                      <div className="mono" style={{ fontSize: 11, color: '#666666', margin: '4px 0 8px' }}>
                         {item.brand} · Size {item.size}
                       </div>
                       <div className="row">
@@ -1111,13 +1483,11 @@ export function App() {
                   ))}
                 </div>
 
-                <div className="divider" />
-
-                <div className="row" style={{ marginBottom: 12 }}>
+                <div className="row" style={{ margin: '12px 0' }}>
                   <input
                     className="input mono"
                     style={{ flex: 1 }}
-                    placeholder="Promo code (DROPZERO10)"
+                    placeholder="Promo (DROPZERO10)"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value)}
                   />
@@ -1126,38 +1496,36 @@ export function App() {
                   </button>
                 </div>
 
-                <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                <div style={{ display: 'grid', gap: 6, fontSize: 12 }} className="mono">
                   <div className="row">
-                    <span style={{ color: '#666666' }}>Subtotal</span>
-                    <span className="mono">{formatInr(bag.subtotalPaise)}</span>
+                    <span style={{ color: '#666666' }}>SUBTOTAL</span>
+                    <span>{formatInr(bag.subtotalPaise)}</span>
                   </div>
                   {bag.discountPaise > 0 && (
                     <div className="row">
-                      <span style={{ color: '#666666' }}>
-                        Discount {appliedCoupon ? `(${appliedCoupon})` : ''}
-                      </span>
-                      <span className="mono">-{formatInr(bag.discountPaise)}</span>
+                      <span className="promo-stamp">PROMO {appliedCoupon}</span>
+                      <span>-{formatInr(bag.discountPaise)}</span>
                     </div>
                   )}
                   <div className="row">
-                    <span style={{ color: '#666666' }}>Shipping</span>
-                    <span className="mono">{formatInr(bag.shippingFeePaise)}</span>
+                    <span style={{ color: '#666666' }}>SHIPPING</span>
+                    <span>{formatInr(bag.shippingFeePaise)}</span>
                   </div>
                   <div className="row">
                     <span style={{ color: '#666666' }}>GST (18%)</span>
-                    <span className="mono">{formatInr(bag.taxPaise)}</span>
+                    <span>{formatInr(bag.taxPaise)}</span>
                   </div>
-                  <div className="row" style={{ fontWeight: 700, fontSize: 15, marginTop: 6 }}>
-                    <span>Total</span>
-                    <span className="mono">{formatInr(bag.totalPaise)}</span>
+                  <div className="row" style={{ fontWeight: 700, fontSize: 14, marginTop: 4 }}>
+                    <span>TOTAL</span>
+                    <span>{formatInr(bag.totalPaise)}</span>
                   </div>
                 </div>
 
                 <div className="divider" />
 
-                <div style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'grid', gap: 8 }}>
                   <div className="row">
-                    <label className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                    <label className="mono" style={{ fontSize: 10, color: '#666666' }}>
                       SHIPPING ADDRESS
                     </label>
                     <button
@@ -1227,20 +1595,20 @@ export function App() {
                     </select>
                   )}
 
-                  <label className="mono" style={{ fontSize: 11, color: '#666666' }}>
-                    PAYMENT METHOD
+                  <label className="mono" style={{ fontSize: 10, color: '#666666' }}>
+                    PAYMENT METHOD (DEMO)
                   </label>
                   <select
                     className="select"
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value as 'UPI' | 'CARD' | 'COD')}
                   >
-                    <option value="UPI">UPI Instant</option>
-                    <option value="CARD">Card</option>
-                    <option value="COD">Cash on Delivery</option>
+                    <option value="UPI">UPI Instant (Demo)</option>
+                    <option value="CARD">Card (Demo)</option>
+                    <option value="COD">Cash on Delivery (Demo)</option>
                   </select>
 
-                  <label className="mono" style={{ fontSize: 11, color: '#666666' }}>
+                  <label className="mono" style={{ fontSize: 10, color: '#666666' }}>
                     DELIVERY TIER
                   </label>
                   <select
@@ -1252,16 +1620,17 @@ export function App() {
                     <option value="STANDARD">Standard Dispatch</option>
                   </select>
 
-                  <button
+                  <MagneticButton
+                    type="button"
                     className="btn btn-primary"
-                    style={{ marginTop: 8, width: '100%' }}
+                    style={{ marginTop: 6, width: '100%', padding: '12px 14px' }}
                     disabled={busy}
                     onClick={handleCheckout}
                   >
                     Complete Simulated Order
-                  </button>
+                  </MagneticButton>
                 </div>
-              </>
+              </div>
             )}
           </aside>
         </div>
@@ -1271,16 +1640,19 @@ export function App() {
         <div className="modal-backdrop" onClick={() => setAuthOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="row" style={{ marginBottom: 14 }}>
-              <h2 style={{ margin: 0, fontSize: 16, textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                OTP Verification
+              <h2
+                className="mono"
+                style={{ margin: 0, fontSize: 14, textTransform: 'uppercase', letterSpacing: '0.12em' }}
+              >
+                Sandbox OTP Verification
               </h2>
-              <button className="btn" onClick={() => setAuthOpen(false)}>
+              <button type="button" className="btn" onClick={() => setAuthOpen(false)}>
                 Close
               </button>
             </div>
             <p style={{ margin: '0 0 14px', fontSize: 13, color: '#666666' }}>
               Enter an Indian mobile number (`+91XXXXXXXXXX`). Demo OTP is{' '}
-              <span className="mono">123456</span>.
+              <span className="mono">123456</span> (no real SMS sent).
             </p>
             <div style={{ display: 'grid', gap: 10 }}>
               <input
@@ -1290,8 +1662,13 @@ export function App() {
                 placeholder="+919876543210"
               />
               {!otpRequested ? (
-                <button className="btn btn-primary" disabled={busy} onClick={handleRequestOtp}>
-                  Request OTP
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={handleRequestOtp}
+                >
+                  Request Demo OTP
                 </button>
               ) : (
                 <>
@@ -1301,13 +1678,39 @@ export function App() {
                     onChange={(e) => setOtpCode(e.target.value)}
                     placeholder="123456"
                   />
-                  <button className="btn btn-primary" disabled={busy} onClick={handleVerifyOtp}>
-                    Verify & Sign In
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={handleVerifyOtp}
+                  >
+                    Verify &amp; Sign In
                   </button>
                 </>
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {flyGhost && (
+        <div
+          className="fly-ghost"
+          style={{
+            left: flyGhost.left,
+            top: flyGhost.top,
+            width: flyGhost.width,
+            height: flyGhost.height,
+            opacity: flyGhost.opacity,
+          }}
+        >
+          {flyGhost.src ? (
+            <img
+              src={flyGhost.src}
+              alt=""
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          ) : null}
         </div>
       )}
 
