@@ -645,7 +645,7 @@ export function App() {
           </nav>
 
           <div className="actions">
-            <div className="topbar-desktop-controls" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div className="topbar-desktop-controls">
               <button
                 type="button"
                 className="btn mono"

@@ -7,14 +7,14 @@ const FALLBACK_DOCS_HTML = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>DropZero API Documentation</title>
+    <title>DropZero API</title>
     <style>
-      body { margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+      body { margin: 0; padding: 0; background: #ffffff; }
     </style>
   </head>
   <body>
-    <redoc spec-url="/openapi.yaml"></redoc>
-    <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
+    <script id="api-reference" data-url="/openapi.yaml"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
   </body>
 </html>`;
 

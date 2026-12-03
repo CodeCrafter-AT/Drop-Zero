@@ -226,7 +226,7 @@ const PRODUCT_SEEDS: ProductSeed[] = [
       'Smoked agarwood, cold black pepper, and dry cedarwood housed in a weighted matte-glass flacon.',
     images: [
       'https://images.unsplash.com/photo-1594035910387-fea47794261f?auto=format&fit=crop&w=900&q=80',
-      'https://images.unsplash.com/photo-1541643600914-78b084683601?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1587017539504-67cfbddac569?auto=format&fit=crop&w=900&q=80',
     ],
     variants: [
       { id: makeUuid('33333333', 101), sku: 'NS-001-50', size: '50ml', pricePaise: 680000, mrpPaise: 680000, inStock: true },
@@ -242,7 +242,7 @@ const PRODUCT_SEEDS: ProductSeed[] = [
     description:
       '32% oil concentration blending volcanic vetiver, crushed iris root, and dark mineral amber.',
     images: [
-      'https://images.unsplash.com/photo-1541643600914-78b084683601?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1587017539504-67cfbddac569?auto=format&fit=crop&w=900&q=80',
     ],
     variants: [
       { id: makeUuid('33333333', 103), sku: 'NS-002-50', size: '50ml', pricePaise: 940000, mrpPaise: 940000, inStock: true },
