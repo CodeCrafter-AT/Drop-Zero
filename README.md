@@ -9,7 +9,7 @@ This contains everything you need to run your app loc
 
 View your app in AI Studio: https://ai.studio/apps/26218b9b-2468-493e-86c6-ff422fa53575
 
-## Run Loc
+## Run Lo
 
 **Prerequisites:**  [Android Studio](https://developer.android.com/studio)
 
